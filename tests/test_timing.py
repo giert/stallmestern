@@ -89,6 +89,25 @@ class InterruptedAppendTests(unittest.TestCase):
     first_line = first.encode("ascii") + b"\r\n"
     second_line = second.encode("ascii") + b"\r\n"
 
+    def test_zero_and_full_writes_both_report_success_and_leave_complete_lines(self):
+        prior = CSV_HEADER_LINE + self.first_line
+        for accepted in (0, len(self.second_line)):
+            with self.subTest(accepted=accepted):
+                sink = AppendSink(limit=accepted)
+                sink.data.extend(prior)
+                self.assertTrue(sink.write_file(self.second))
+                self.assertEqual(sink.echoes, [self.second])
+                self.assertEqual(sink.counts, [accepted])
+                self.assertTrue(sink.data.endswith(b"\r\n"))
+
+                # A successful header append on restart leaves both files parseable.
+                sink.limit = len(CSV_HEADER_LINE)
+                sink.println(CSV_HEADER)
+                self.assertEqual(sink.data, prior + self.second_line[:accepted] + CSV_HEADER_LINE)
+                rows = list(csv.reader(sink.data.decode("ascii").splitlines(), strict=True))
+                self.assertTrue(all(len(row) == 6 for row in rows))
+                self.assertEqual(rows.count(self.second.split(",")), int(accepted > 0))
+
     def test_two_startups_append_the_header_at_the_existing_end(self):
         header = CSV_HEADER_LINE
         cases = (
