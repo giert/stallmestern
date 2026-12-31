@@ -24,8 +24,11 @@ def problems(stream):
         else:
             row = line[:-2]
             fields = row.split(b",")
-            if (b"\r" in row or b'"' in row or len(fields) != 6
-                    or not all(field.strip() for field in fields)):
+            if len(fields) > 6:
+                yield (f"Line {number}: found {len(fields)} fields, expected 6. "
+                       "Check for joined rows or extra commas.")
+            elif (b"\r" in row or b'"' in row or len(fields) != 6
+                  or not all(field.strip() for field in fields)):
                 yield f"Line {number}: expected six nonempty unquoted fields on one line."
 
 
