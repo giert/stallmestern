@@ -44,6 +44,24 @@ class CheckLogTests(unittest.TestCase):
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertEqual(result.stderr, "")
 
+    def test_join_can_leave_plausible_humidity_but_extra_fields(self):
+        joined = CALENDAR[:-3] + UPTIME  # 52.0 followed by uptime 0
+        self.assertEqual(joined.split(b",")[5], b"52.00")
+        result = self.check_copy(HEADER + CALENDAR + joined)
+        self.assertEqual(result.returncode, 1)
+        self.assertEqual(result.stdout, "")
+        self.assertEqual(result.stderr.strip(),
+                         "Line 3: found 11 fields, expected 6. "
+                         "Check for joined rows or extra commas.")
+
+    def test_join_inside_uptime_is_indistinguishable_from_one_row(self):
+        next_row = b"19345" + UPTIME[1:]
+        joined = b"12" + next_row
+        self.assertEqual(joined, b"1219345,0.00,14,612.00,0.00,48.50\r\n")
+        result = self.check_copy(HEADER + CALENDAR + joined)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(result.stderr, "")
+
     def test_every_nonempty_short_prefix_and_invalid_structure(self):
         problems = runpy.run_path(str(CHECKER))["problems"]
         for cut in range(1, len(UPTIME)):

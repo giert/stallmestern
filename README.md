@@ -29,9 +29,21 @@ the missing line ending triggers this warning.
 Line 3: possible truncated final row (missing CRLF).
 ```
 
-Compare the flagged line with the original before using it. Editing or exporting
-the file can change its line endings. A pass cannot establish that values are
-correct or detect a completely missing row or every pair of joined rows.
+A later write can also join two readings on one line. For example, a humidity
+value cut at `52.0` followed by an uptime of `0` looks like `52.00`. The five
+remaining fields of the later reading reveal the extra data.
+
+```text
+Line 3: found 11 fields, expected 6. Check for joined rows or extra commas.
+```
+
+If only `12` survives before the next uptime of `19345`, the result looks
+exactly like one six-field row with uptime `1219345`. It passes the structural
+check. Keep the original and compare with an independent record if available.
+The file alone cannot tell you where to split those digits.
+
+Editing or exporting can change line endings. A pass cannot verify the
+readings or detect a completely missing row.
 
 The exit code is 0 for a structural pass, 1 for a flagged file and 2 for a
 command or read error.
