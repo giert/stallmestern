@@ -317,10 +317,22 @@ If you expected hourly readings, inspect lines 4 and 5 against an independent
 record. The counter advanced by two hours and then repeated. These numbers
 alone cannot tell you whether a reading was missed or duplicated.
 
-An impossible date or time also breaks the comparison. The report labels
-invalid calendar values and unrecognized formats without changing the
-structural exit code. It cannot verify the clock setting. Lines with
-structural warnings keep their original diagnostics and receive no time label.
+An impossible date or time also breaks the comparison. The report identifies
+an invalid date, time of day or both. For example, a year-end export with
+an invalid hour on line 3 gives the following results.
+
+| Line | First field | What the checker reports |
+| --- | --- | --- |
+| 2 | `2026/12/31 22:0:0` | Calendar format |
+| 3 | `2026/12/31 24:0:0` | Calendar format, invalid time of day |
+| 4 | `2027/1/1 0:0:0` | Calendar format |
+| 5 | `2027/1/1 1:0:0` | Calendar format, +3600 s from previous line |
+
+Keep line 3 as recorded. Treating hour 24 as midnight could make it look
+like a duplicate of line 4. Comparisons resume with lines 4 and 5.
+Invalid or unrecognized times leave the structural exit code unchanged.
+The checker cannot verify the clock setting. Lines with structural warnings
+keep their original diagnostics and receive no time label.
 
 ### Does a two-hour timestamp jump mean a reading was lost?
 

@@ -3,7 +3,7 @@
 import argparse
 import re
 import sys
-from datetime import datetime
+from datetime import date, datetime, time
 from itertools import chain
 from pathlib import Path
 
@@ -15,10 +15,19 @@ def time_format(field, previous):
     """Return the label and a calendar value, uptime in ms, or None."""
     match = re.fullmatch(rb"(\d{4})/(\d{1,2})/(\d{1,2}) (\d{1,2}):(\d{1,2}):(\d{1,2})", field)
     if match:
+        year, month, day, hour, minute, second = map(int, match.groups())
+        invalid = []
         try:
-            stamp = datetime(*map(int, match.groups()))
+            calendar_date = date(year, month, day)
         except ValueError:
-            return "calendar format, invalid date or time", None
+            invalid.append("date")
+        try:
+            clock = time(hour, minute, second)
+        except ValueError:
+            invalid.append("time of day")
+        if invalid:
+            return "calendar format, invalid " + " and ".join(invalid), None
+        stamp = datetime.combine(calendar_date, clock)
         label = "calendar format"
         if isinstance(previous, datetime):
             seconds = int((stamp - previous).total_seconds())
