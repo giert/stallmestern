@@ -53,7 +53,10 @@ def problems(stream, report_time=None, *, on_row=None):
         lines = enumerate(stream, start=2)
 
     current = None
+    lf_lines = 0
     for number, line in lines:
+        if line.endswith(b"\n") and b"\r" not in line:
+            lf_lines += 1
         # A header or malformed line breaks the chain for either clock.
         previous, current = current, None
         is_header = line.startswith(HEADER)
@@ -114,6 +117,16 @@ def problems(stream, report_time=None, *, on_row=None):
                 if report_time:
                     label, current = time_format(fields[0], previous)
                     report_time(f"Line {number}: {label}.")
+
+    # Only describe a pattern starting at an exact header. A missing final
+    # ending can hide a cut inside a value even when earlier lines use LF.
+    if lf_lines >= 2 and first == HEADER + b"\n":
+        if lf_lines == number:
+            yield (f"All {number} lines end in LF. Line endings may have been converted. "
+                   "Compare with an unedited copy.")
+        elif lf_lines == number - 1 and not line.endswith(b"\n"):
+            yield (f"Lines 1-{lf_lines} end in LF. Line {number} has no complete ending. "
+                   "Compare its final bytes with an unedited copy.")
 
 
 def main():

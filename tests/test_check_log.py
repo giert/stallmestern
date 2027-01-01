@@ -449,6 +449,35 @@ class CheckLogTests(unittest.TestCase):
             "Line 2: expected CRLF, found LF.",
             "Line 3: expected CRLF after logger header, found LF.",
             "Line 4: expected CRLF, found LF.",
+            "All 4 lines end in LF. Line endings may have been converted. "
+            "Compare with an unedited copy.",
+        ])
+
+    def test_lf_prefix_cannot_explain_an_unterminated_last_value(self):
+        converted = (HEADER + CALENDAR + UPTIME).replace(b"\r\n", b"\n")
+        for cut, tail in ((1, b"48.50"), (2, b"48.5")):
+            with self.subTest(cut=cut):
+                data = converted[:-cut]
+                self.assertTrue(data.endswith(tail))
+                report = self.check_copy(data, "--time-formats")
+                self.assertEqual(report.returncode, 1)
+                self.assertEqual(report.stdout, "")
+                self.assertEqual(report.stderr.splitlines(), [
+                    "Line 1: expected CRLF after logger header, found LF.",
+                    "Line 2: expected CRLF, found LF.",
+                    "Line 3: possible truncated final row (missing CRLF).",
+                    "Lines 1-2 end in LF. Line 3 has no complete ending. "
+                    "Compare its final bytes with an unedited copy.",
+                ])
+
+    def test_mixed_endings_do_not_suggest_file_wide_conversion(self):
+        prefix = (HEADER + UPTIME).replace(b"\r\n", b"\n")
+        report = self.check_copy(prefix + CALENDAR + UPTIME[:-3])
+        self.assertEqual(report.returncode, 1)
+        self.assertEqual(report.stderr.splitlines(), [
+            "Line 1: expected CRLF after logger header, found LF.",
+            "Line 2: expected CRLF, found LF.",
+            "Line 4: possible truncated final row (missing CRLF).",
         ])
 
     def test_every_nonempty_short_prefix_and_invalid_structure(self):
