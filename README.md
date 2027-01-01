@@ -40,6 +40,36 @@ The calculation repeats one hour throughout the target period. It assumes
 no particular sleep capability, warm-up duration or battery for the sketch.
 Exit codes are 0 within budget, 1 over budget and 2 for invalid inputs.
 
+### Compare warm-up and observation
+
+For one full 120-second observation each hour, replace `--active-s` and
+`--active-ma` with `--warmup SECONDS MA` and `--sample-ma MA`. The warm-up
+duration is an input because the actual requirement is unknown. This
+planning model leaves the sketch unchanged.
+
+```sh
+python -I -B battery_budget.py --usable-mah 3600 --days 30 --warmup 180 39 --sample-ma 64 --idle-ma 1
+```
+
+These **invented inputs** give the same total as the 49 mA active average
+above. Each current is the whole system's mean at the battery during that
+phase.
+
+| Phase | Seconds per hour | Current | Charge over 30 days |
+| --- | ---: | ---: | ---: |
+| Warm-up | 180 | 39 mA | 1,404 mAh |
+| Observation | 120 | 64 mA | 1,536 mAh |
+| Idle | 3,300 | 1 mA | 660 mAh |
+
+The observation uses slightly more charge here. A 10 mA reduction during
+warm-up would save 360 mAh, compared with 240 mAh during observation,
+because warm-up lasts longer in this example.
+
+The example assumes no separate startup or storage time. Add
+`--overhead 10 31` to budget another 10 seconds at 31 mA each hour.
+That replaces 10 seconds of idle time and adds 60 mAh over 30 days.
+Count each second once. All phases must fit within the hour.
+
 ## Check cold startup offline
 
 Before investigating a missing first row, check which step can prevent

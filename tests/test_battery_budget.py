@@ -9,15 +9,53 @@ from pathlib import Path
 TOOL = Path(__file__).resolve().parents[1] / "battery_budget.py"
 
 
-def estimate(capacity=3600, days=30, seconds=300, active=49, idle=1):
+def run_budget(*load, capacity=3600, days=30, idle=1):
     return subprocess.run([
         sys.executable, "-I", "-B", str(TOOL),
         "--usable-mah", str(capacity), "--days", str(days),
-        "--active-s", str(seconds), "--active-ma", str(active), "--idle-ma", str(idle),
+        "--idle-ma", str(idle), *map(str, load),
     ], capture_output=True, text=True)
 
 
+def estimate(capacity=3600, days=30, seconds=300, active=49, idle=1):
+    return run_budget("--active-s", seconds, "--active-ma", active,
+                      capacity=capacity, days=days, idle=idle)
+
+
 class BatteryBudgetTests(unittest.TestCase):
+    def test_phase_totals_match_weighted_control(self):
+        # Over 30 days this gives 36 warm-up hours and 24 observation hours.
+        split = run_budget("--warmup", 180, 39, "--sample-ma", 64)
+        self.assertEqual(split.returncode, 0, split.stderr)
+        self.assertIn("Warm-up (180 s/hour) 1404.000 mAh", split.stdout)
+        self.assertIn("Observation (120 s/hour) 1536.000 mAh", split.stdout)
+        self.assertIn("Other active time (0 s/hour) 0.000 mAh", split.stdout)
+        self.assertEqual(split.stdout.splitlines()[-5:], estimate().stdout.splitlines()[-5:])
+
+    def test_same_current_reduction_has_different_savings(self):
+        warm = run_budget("--warmup", 180, 29, "--sample-ma", 64)
+        sample = run_budget("--warmup", 180, 39, "--sample-ma", 54)
+        self.assertEqual((warm.returncode, sample.returncode), (0, 0))
+        self.assertIn("360.000 mAh to spare", warm.stdout)
+        self.assertIn("240.000 mAh to spare", sample.stdout)
+
+    def test_overhead_displaces_only_idle_time(self):
+        result = run_budget("--warmup", 180, 39, "--sample-ma", 64, "--overhead", 10, 31)
+        self.assertEqual(result.returncode, 1)
+        self.assertIn("Observation (120 s/hour) 1536.000 mAh", result.stdout)
+        self.assertIn("Other active time (10 s/hour) 62.000 mAh", result.stdout)
+        self.assertIn("Active 3002.000 mAh + idle 658.000 mAh = 3660.000 mAh", result.stdout)
+
+    def test_rejects_incomplete_mixed_and_overlapping_phases(self):
+        for load in ((), ("--warmup", 180, 39), ("--sample-ma", 64),
+                     ("--active-s", 300, "--active-ma", 49, "--overhead", 10, 31),
+                     ("--active-ma", 49, "--warmup", 180, 39, "--sample-ma", 64),
+                     ("--warmup", 3480, 1, "--sample-ma", 1, "--overhead", 1, 1)):
+            with self.subTest(load=load):
+                result = run_budget(*load)
+                self.assertEqual(result.returncode, 2)
+                self.assertEqual(result.stdout, "")
+
     def test_control_and_one_more_milliamp_at_idle(self):
         # 30 days contain 60 active hours and 660 idle hours in this example.
         control = estimate()
