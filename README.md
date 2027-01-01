@@ -310,12 +310,20 @@ milliseconds. For example, counters of `0`, `3600000`, `10800000` and
 ```text
 Line 3: uptime format (ms), +3600000 ms from previous line.
 Line 4: uptime format (ms), +7200000 ms from previous line.
-Line 5: uptime format (ms), +0 ms from previous line.
+Line 5: uptime format (ms), +0 ms from previous line, identical row bytes.
 ```
 
 If you expected hourly readings, inspect lines 4 and 5 against an independent
 record. The counter advanced by two hours and then repeated. These numbers
 alone cannot tell you whether a reading was missed or duplicated.
+
+When adjacent calendar times or uptime counters are equal, `--time-formats`
+compares all six fields without displaying their values. For example,
+`+0 s from previous line, bytes differ in column 3` means the two rows
+have the same calendar time but different text for relative loudness.
+Column 1 is the timestamp. Even a change from `4:5:6` to `04:05:06` on
+the same date counts as a difference there. Keep both rows even when
+their bytes match. The export cannot prove that a write was replayed.
 
 An impossible date or time also breaks the comparison. The report identifies
 an invalid date, time of day or both. For example, a year-end export with

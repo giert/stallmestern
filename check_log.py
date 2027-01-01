@@ -48,6 +48,16 @@ def time_format(field, previous):
     return "unrecognized time format", None
 
 
+def repeat_detail(previous_fields, fields):
+    """Compare two complete rows with equal parsed times without echoing values."""
+    changed = [str(i) for i, (old, new) in enumerate(zip(previous_fields, fields), 1)
+               if old != new]
+    if not changed:
+        return "identical row bytes"
+    noun = "column" if len(changed) == 1 else "columns"
+    return f"bytes differ in {noun} {', '.join(changed)}"
+
+
 def problems(stream, report_time=None, *, on_row=None):
     """Inspect physical lines. The sketch writes unquoted fields with println."""
     first = stream.readline()
@@ -55,7 +65,7 @@ def problems(stream, report_time=None, *, on_row=None):
         yield "Empty file (0 bytes). No logger header or data rows."
         return
 
-    current = None
+    current = (None, None)
     lf_lines = 0
     for number, line in enumerate(chain((first,), stream), start=1):
         nul = line.find(b"\x00")
@@ -64,7 +74,8 @@ def problems(stream, report_time=None, *, on_row=None):
         if line.endswith(b"\n") and b"\r" not in line:
             lf_lines += 1
         # A header or malformed line breaks the chain for either clock.
-        previous, current = current, None
+        previous, previous_fields = current
+        current = (None, None)
         is_header = line.startswith(HEADER)
         if number == 1 and not is_header:
             yield ("Line 1: expected the exact logger header ending in CRLF. "
@@ -125,7 +136,11 @@ def problems(stream, report_time=None, *, on_row=None):
                 if on_row:
                     on_row()
                 if report_time:
-                    label, current = time_format(fields[0], previous)
+                    label, stamp = time_format(fields[0], previous)
+                    if stamp is not None:
+                        if stamp == previous:
+                            label += ", " + repeat_detail(previous_fields, fields)
+                        current = (stamp, fields)
                     report_time(f"Line {number}: {label}.")
 
     # Only describe a pattern starting at an exact header. A missing final
@@ -142,7 +157,8 @@ def problems(stream, report_time=None, *, on_row=None):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--time-formats", action="store_true",
-                        help="compare adjacent calendar timestamps or uptime counters")
+                        help="compare adjacent timestamps or uptime counters and show "
+                             "which columns differ when a time repeats")
     parser.add_argument("file", type=Path, help="local copy of the logger CSV")
     args = parser.parse_args()
     has_rows = False
