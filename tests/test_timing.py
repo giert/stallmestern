@@ -27,10 +27,11 @@ class DustWindow(NamedTuple):
 class SketchLoop:
     """Capture the inputs to the dust curve in memory, before CSV formatting."""
 
-    def __init__(self, start_ms=0):
+    def __init__(self, start_ms=0, write_delay=None):
         self.previous_ms = start_ms
         self.low_us = 0
         self.windows = []
+        self.write_delay = write_delay
 
     def pulse(self, end_ms, low_us, write_ms=0):
         # millis() is checked after pulseIn returns, even for a timeout (zero).
@@ -39,6 +40,8 @@ class SketchLoop:
         if elapsed_ms > INTERVAL_MS:
             self.windows.append(DustWindow(elapsed_ms, self.low_us))
             self.low_us = 0
+            if self.write_delay is not None:
+                write_ms += self.write_delay(end_ms)
             self.previous_ms = (end_ms + write_ms) % UINT32
 
 
@@ -104,11 +107,13 @@ def measurement_row(rtc, uptime_ms, readings):
     return ",".join((timestamp, *readings))
 
 
-def write_measurement(readings, clock_samples, write_file):
+def write_measurement(readings, clock_samples, write_file, warnings=None):
     """Model writeMeasurement with one sample and a bounded fake clock."""
-    for rtc, uptime_ms in clock_samples:
+    for attempt, (rtc, uptime_ms) in enumerate(clock_samples):
         if write_file(measurement_row(rtc, uptime_ms, readings)):
             return
+        if attempt == 0 and warnings is not None:
+            warnings.append("could not open")
     raise AssertionError("No successful open before the fake clock ran out")
 
 
@@ -250,9 +255,12 @@ class TimingTests(unittest.TestCase):
         self.assertIn("bool createFile(){ File file = SD.open(FILE_NAME, FILE_WRITE); "
                       f'if (file) {{ file.println((String) F("{CSV_HEADER}")); '
                       "file.close(); return true; } return false;", code)
-        self.assertIn("if (!writeFile(getTime() + measurements))", code)
-        self.assertIn("while(!writeFile(getTime() + measurements));", code)
-        self.assertIn("File file = SD.open(FILE_NAME, FILE_WRITE); if (file) { "
+        self.assertIn("void writeMeasurement(String measurements) { "
+                      "if (!writeFile(getTime() + measurements)) { "
+                      'Serial.println((String) F("Error : could not open ") + FILE_NAME); '
+                      "while(!writeFile(getTime() + measurements)); } }", code)
+        self.assertIn("bool writeFile(String text){ "
+                      "File file = SD.open(FILE_NAME, FILE_WRITE); if (file) { "
                       "file.println(text); file.close(); Serial.println(text); "
                       "return true; } return false;", code)
         self.assertIn("return ',' + value;", code)
@@ -289,6 +297,66 @@ class TimingTests(unittest.TestCase):
                 self.assertEqual([row.split(",") for row in attempts],
                                  [["2026/1/9 8:4:2", *readings], [expected, *readings]])
                 self.assertEqual(saved, [attempts[1]])
+
+    def test_runtime_open_retries_pause_pulse_collection(self):
+        # Synthetic attempt times, not a retry cadence imposed by the sketch.
+        for ready_ms in (0, 18_200):
+            with self.subTest(ready_ms=ready_ms):
+                captures, attempts, warnings = [], [], []
+                sink = AppendSink(limit=100)
+
+                def write_delay(captured_at):
+                    captures.append(captured_at)
+                    # Use the capture number as a marker for the original sample.
+                    readings = (str(len(captures)), "407", "825.50", "-3.25", "61.00")
+
+                    def clock():
+                        for ms in (captured_at, 10_000, 15_000, 18_200):
+                            if ms >= captured_at:
+                                attempts.append(ms)
+                                yield None, ms
+
+                    def try_open(row):
+                        return attempts[-1] >= ready_ms and sink.write_file(row)
+
+                    write_measurement(readings, clock(), try_open, warnings)
+                    return attempts[-1] - captured_at
+
+                loop = SketchLoop(write_delay=write_delay)
+                for end_ms, low_us in ((6100, 10), (12200, 20), (18300, 30), (24400, 40)):
+                    # These short pulses fall entirely inside or outside the write.
+                    if end_ms > loop.previous_ms:
+                        loop.pulse(end_ms, low_us)
+
+                if ready_ms == 0:
+                    self.assertEqual(captures, [6100, 12200, 18300, 24400])
+                    self.assertEqual(attempts, captures)
+                    self.assertEqual(warnings, [])
+                    self.assertEqual([w.low_us for w in loop.windows], [10, 20, 30, 40])
+                    self.assertEqual(len(sink.echoes), 4)
+                    self.assertEqual(sink.data.count(b"\r\n"), 4)
+                else:
+                    self.assertEqual(captures, [6100, 24400])
+                    self.assertEqual(attempts, [6100, 10000, 15000, 18200, 24400])
+                    self.assertEqual(warnings, ["could not open"])
+                    self.assertEqual(loop.windows, [DustWindow(6100, 10), DustWindow(6200, 70)])
+                    self.assertEqual(sink.data, b"18200,1,407,825.50,-3.25,61.00\r\n"
+                                                b"24400,2,407,825.50,-3.25,61.00\r\n")
+
+    def test_runtime_open_still_blocked_when_fake_clock_ends(self):
+        attempts, warnings = [], []
+
+        def unavailable(row):
+            attempts.append(row)
+            return False
+
+        times = (6100, 10000, 15000, 18200)
+        clock = [(None, ms) for ms in times]
+        with self.assertRaisesRegex(AssertionError, "fake clock ran out"):
+            write_measurement(("1", "407", "825.50", "-3.25", "61.00"),
+                              clock, unavailable, warnings)
+        self.assertEqual(warnings, ["could not open"])
+        self.assertEqual(attempts, [f"{ms},1,407,825.50,-3.25,61.00" for ms in times])
 
     def test_short_write_reports_success_and_blind_retry_repeats_prefix(self):
         readings = ("12.30", "407", "825.50", "-3.25", "61.00")
