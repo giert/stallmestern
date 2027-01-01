@@ -61,6 +61,59 @@ class CheckLogTests(unittest.TestCase):
             "Header, field counts and line endings passed.",
         ])
 
+    def test_calendar_differences_stop_at_uptime_and_headers(self):
+        hour = CALENDAR.replace(b"4:5:6", b"5:5:6")
+        later = CALENDAR.replace(b"4:5:6", b"7:5:6")
+        maximum = b"4294967295" + UPTIME[1:]
+        data = (HEADER + CALENDAR + hour + later + maximum + UPTIME
+                + CALENDAR.replace(b"4:5:6", b"8:5:6") + HEADER
+                + CALENDAR.replace(b"4:5:6", b"9:5:6"))
+        plain = self.check_copy(data)
+        self.assertEqual(plain.returncode, 0, plain.stderr)
+        self.assertEqual(plain.stdout, "Header, field counts and line endings passed.\n")
+        result = self.check_copy(data, "--time-formats")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(result.stderr, "")
+        self.assertEqual(result.stdout.splitlines(), [
+            "Line 1: logger header.",
+            "Line 2: calendar format.",
+            "Line 3: calendar format, +3600 s from previous line.",
+            "Line 4: calendar format, +7200 s from previous line.",
+            "Line 5: uptime format (ms).",
+            "Line 6: uptime format (ms), zero, lower than previous line.",
+            "Line 7: calendar format.",
+            "Line 8: logger header.",
+            "Line 9: calendar format.",
+            "Header, field counts and line endings passed.",
+        ])
+
+    def test_calendar_differences_skip_invalid_dates_and_damaged_rows(self):
+        impossible = CALENDAR.replace(b"2026/2/3", b"2026/2/29")
+        data = HEADER + CALENDAR + impossible + CALENDAR + b"12" + HEADER + CALENDAR
+        plain = self.check_copy(data)
+        result = self.check_copy(data, "--time-formats")
+        self.assertEqual(result.returncode, 1)
+        self.assertEqual(result.stderr, plain.stderr)
+        self.assertIn("Line 5: logger header starts at byte 3.", result.stderr)
+        self.assertEqual(result.stdout.splitlines(), [
+            "Line 1: logger header.",
+            "Line 2: calendar format.",
+            "Line 3: calendar format, invalid date or time.",
+            "Line 4: calendar format.",
+            "Line 6: calendar format.",
+        ])
+
+    def test_calendar_differences_across_midnight_repeat_and_reversal(self):
+        before = b"2024/2/29 23:59:59" + UPTIME[1:]
+        after = b"2024/3/1 0:0:0" + UPTIME[1:]
+        result = self.check_copy(HEADER + before + after + after + before, "--time-formats")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(result.stdout.splitlines()[2:5], [
+            "Line 3: calendar format, +1 s from previous line.",
+            "Line 4: calendar format, +0 s from previous line.",
+            "Line 5: calendar format, -1 s from previous line.",
+        ])
+
     def test_time_formats_preserve_warnings_and_skip_damaged_lines(self):
         data = (HEADER + b"25" + UPTIME[1:] + b"12" + HEADER + UPTIME
                 + CALENDAR.replace(b"\r\n", b"\n") + UPTIME[:-3])

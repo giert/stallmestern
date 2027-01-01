@@ -3,6 +3,7 @@
 import argparse
 import re
 import sys
+from datetime import datetime
 from itertools import chain
 from pathlib import Path
 
@@ -10,17 +11,26 @@ from pathlib import Path
 HEADER = b"Time, Dust, Relative loudness, CO2 (ppm), Temp (C), Humidity (%)"
 
 
-def time_format(field, previous_ms):
-    """Return a format label and the unsigned counter, if present."""
-    if re.fullmatch(rb"\d{4}/\d{1,2}/\d{1,2} \d{1,2}:\d{1,2}:\d{1,2}", field):
-        return "calendar format", None
+def time_format(field, previous):
+    """Return the label and a calendar value, uptime in ms, or None."""
+    match = re.fullmatch(rb"(\d{4})/(\d{1,2})/(\d{1,2}) (\d{1,2}):(\d{1,2}):(\d{1,2})", field)
+    if match:
+        try:
+            stamp = datetime(*map(int, match.groups()))
+        except ValueError:
+            return "calendar format, invalid date or time", None
+        label = "calendar format"
+        if isinstance(previous, datetime):
+            seconds = int((stamp - previous).total_seconds())
+            label += f", {seconds:+d} s from previous line"
+        return label, stamp
     if re.fullmatch(rb"0|[1-9]\d{0,9}", field):
         ms = int(field)
         if ms < 2**32:
             label = "uptime format (ms)"
             if ms == 0:
                 label += ", zero"
-            if previous_ms is not None and ms < previous_ms:
+            if isinstance(previous, int) and ms < previous:
                 label += ", lower than previous line"
             return label, ms
     return "unrecognized time format", None
@@ -36,10 +46,10 @@ def problems(stream, report_time=None):
                "Checking later lines against the logger format.")
         lines = enumerate(stream, start=2)
 
-    current_ms = None
+    current = None
     for number, line in lines:
-        # Only compare adjacent intact uptime rows, never across a header or gap.
-        previous_ms, current_ms = current_ms, None
+        # A header or malformed line breaks the chain for either clock.
+        previous, current = current, None
         is_header = line.startswith(HEADER)
         if is_header:
             tail = line[len(HEADER):]
@@ -80,14 +90,14 @@ def problems(stream, report_time=None):
                   or not all(field.strip() for field in fields)):
                 yield f"Line {number}: expected six nonempty unquoted fields on one line."
             elif report_time and has_crlf:
-                label, current_ms = time_format(fields[0], previous_ms)
+                label, current = time_format(fields[0], previous)
                 report_time(f"Line {number}: {label}.")
 
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--time-formats", action="store_true",
-                        help="label headers and time formats on structurally intact lines")
+                        help="label time formats and compare adjacent calendar timestamps")
     parser.add_argument("file", type=Path, help="local copy of the logger CSV")
     args = parser.parse_args()
     try:
