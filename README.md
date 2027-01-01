@@ -6,6 +6,36 @@ Current setup:
 
 ![physical_setup](https://raw.githubusercontent.com/giert/stallmestern/main/setup.jpg)
 
+## Check cold startup offline
+
+Before investigating a missing first row, check which step can prevent
+sensor setup. Run this from the repository root with Python 3.
+
+```sh
+python -I -B tests/test_timing.py -v TimingTests.test_sketch_assumptions StartupTests
+```
+
+The check compares selected [sketch statements](Stallmestern_Luftdings.ino)
+with a model using invented replies. It needs no serial connection or card.
+The table describes what the sketch tries to print during startup.
+
+| Startup clue | What it establishes | Next step in the sketch |
+| --- | --- | --- |
+| No startup message | Silence alone is inconclusive. While `Serial` is false, storage is never tried. | Once `Serial` is ready, the sketch prints `Stallmestern Luftdings starter opp` and proceeds to storage. |
+| `SD failure` | The first `SD.begin(SS)` failed. This does not identify the cause. | It retries initialization before attempting to open the file. |
+| `could not open` before sensor setup | Storage initialized, but opening the CSV for its header failed. The same message can occur later during logging. | It retries `createFile()` until the file opens. |
+| `Støvsensor startet` | Startup reached dust sensor setup after attempting to write the header. | Loudness and air sensor setup follow. |
+
+The sketch issues each storage warning once before its retry loop. The reset wording
+in the SD warning can be misleading. The sketch retries without waiting
+for a reset. All three waits request the same built-in LED level (`LOW`),
+so the LED cannot distinguish them.
+
+The immediate and delayed success cases both reach `setupDust()` after one
+header attempt. The model stops when replies run out. The sketch has no
+timeout in these waits. Whether `Serial` needs a listener depends on the
+board and core. Actual card recovery and durable writes remain unverified.
+
 ## Check a CSV copy for an incomplete last row
 
 Keep the original file untouched. Before opening it in a spreadsheet, make a

@@ -42,6 +42,58 @@ class SketchLoop:
             self.previous_ms = (end_ms + write_ms) % UINT32
 
 
+def startup_trace(serial, storage, opens):
+    """Use finite readiness replies. Exhaustion marks a wait, not a timeout."""
+    events = []
+    for step, replies, warning in (
+        ("Serial", serial, None),
+        ("SD.begin", storage, "SD failure"),
+        ("createFile", opens, "could not open"),
+    ):
+        for attempt, ready in enumerate(replies, start=1):
+            events.append(step)
+            if ready:
+                break
+            if attempt == 1 and warning:
+                events.append(warning)
+        else:
+            events.append(f"waiting on {step}")
+            return events
+        if step == "Serial":
+            events.append("starter opp")
+    events.extend(["header attempted", "setupDust"])
+    return events
+
+
+class StartupTests(unittest.TestCase):
+    def test_serial_false_keeps_storage_unreached(self):
+        self.assertEqual(startup_trace([False, False], [True], [True]),
+                         ["Serial", "Serial", "waiting on Serial"])
+
+    def test_sd_failure_warns_once_before_retrying_without_open(self):
+        self.assertEqual(startup_trace([True], [False, False], [True]), [
+            "Serial", "starter opp", "SD.begin", "SD failure", "SD.begin",
+            "waiting on SD.begin",
+        ])
+
+    def test_file_open_can_block_after_storage_succeeds(self):
+        self.assertEqual(startup_trace([True], [True], [False, False]), [
+            "Serial", "starter opp", "SD.begin", "createFile", "could not open",
+            "createFile", "waiting on createFile",
+        ])
+
+    def test_immediate_and_recovered_starts_reach_sensor_setup_once(self):
+        ready = startup_trace([True], [True], [True])
+        self.assertEqual(ready, ["Serial", "starter opp", "SD.begin", "createFile",
+                                 "header attempted", "setupDust"])
+        recovered = startup_trace([False, True], [False, False, True], [False, True])
+        self.assertEqual(recovered, [
+            "Serial", "Serial", "starter opp", "SD.begin", "SD failure",
+            "SD.begin", "SD.begin", "createFile", "could not open", "createFile",
+            "header attempted", "setupDust",
+        ])
+
+
 def measurement_row(rtc, uptime_ms, readings):
     """Model getTime() and the CSV join with preformatted sensor fields."""
     if rtc is None:  # RTC.read failed, whether the chip was stopped or missing.
@@ -181,8 +233,20 @@ class TimingTests(unittest.TestCase):
                       "'/' + tm.Month + '/' + tm.Day + ' ' + tm.Hour + ':' + "
                       "tm.Minute + ':' + tm.Second; } else {", code)
         self.assertIn("return (String) millis();", code)
-        self.assertIn("setupStorage(); setupFile();", code)
-        self.assertIn("if (!createFile())", code)
+        self.assertIn("void setup() { setupLED(); setupSerial(); setupStorage(); "
+                      "setupFile(); setupDust(); setupLoudness(); setupAir();", code)
+        self.assertIn("void setupSerial() { setBlocking(WHITE); Wire.begin(); "
+                      "Serial.begin(9600); while (!Serial); delay(200); "
+                      'Serial.println(F("Stallmestern Luftdings starter opp"));', code)
+        self.assertIn("void setupStorage() { setBlocking(BLUE); pinMode(SS, OUTPUT); "
+                      'if (!SD.begin(SS)) { Serial.println(F("Error : SD failure, '
+                      'push the reset button")); while (!SD.begin(SS)); } }', code)
+        self.assertIn("void setupFile() { setBlocking(RED); if (!createFile()) { "
+                      'Serial.println((String) F("Error : could not open ") + FILE_NAME); '
+                      "while (!createFile()); } }", code)
+        self.assertIn("void setBlocking(int color){ digitalWrite(LED_BUILTIN, LOW); }", code)
+        self.assertIn("void setupDust() { pinMode(DUST_PIN, INPUT); "
+                      'Serial.println(F("Støvsensor startet"));', code)
         self.assertIn("bool createFile(){ File file = SD.open(FILE_NAME, FILE_WRITE); "
                       f'if (file) {{ file.println((String) F("{CSV_HEADER}")); '
                       "file.close(); return true; } return false;", code)
