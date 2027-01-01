@@ -1,0 +1,64 @@
+"""Exercise the offline planner with invented battery-side inputs."""
+
+import subprocess
+import sys
+import unittest
+from pathlib import Path
+
+
+TOOL = Path(__file__).resolve().parents[1] / "battery_budget.py"
+
+
+def estimate(capacity=3600, days=30, seconds=300, active=49, idle=1):
+    return subprocess.run([
+        sys.executable, "-I", "-B", str(TOOL),
+        "--usable-mah", str(capacity), "--days", str(days),
+        "--active-s", str(seconds), "--active-ma", str(active), "--idle-ma", str(idle),
+    ], capture_output=True, text=True)
+
+
+class BatteryBudgetTests(unittest.TestCase):
+    def test_control_and_one_more_milliamp_at_idle(self):
+        # 30 days contain 60 active hours and 660 idle hours in this example.
+        control = estimate()
+        self.assertEqual(control.returncode, 0, control.stderr)
+        self.assertIn("Average current budget 5.000 mA", control.stdout)
+        self.assertIn("Active 2940.000 mAh + idle 660.000 mAh = 3600.000 mAh", control.stdout)
+        self.assertIn("Idle current ceiling (rounded down) 1.000 mA", control.stdout)
+        self.assertIn("Within budget with 0.000 mAh to spare", control.stdout)
+        higher = estimate(idle=2)
+        self.assertEqual(higher.returncode, 1)
+        self.assertIn("Estimated average 5.917 mA", higher.stdout)
+        self.assertIn("Over budget by 660.000 mAh", higher.stdout)
+
+    def test_longer_target_exceeds_budget_even_at_zero_idle(self):
+        result = estimate(days=60, idle=0)
+        self.assertEqual(result.returncode, 1)
+        self.assertIn("Active load alone exceeds", result.stdout)
+        self.assertNotIn("ceiling", result.stdout)
+        self.assertIn("Over budget by 2280.000 mAh", result.stdout)
+
+    def test_continuous_load_has_no_idle_allowance(self):
+        result = estimate(seconds=3600, active="4.5", idle=100)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertIn("No idle time", result.stdout)
+        self.assertIn("360.000 mAh to spare", result.stdout)
+
+    def test_rounding_does_not_expand_the_budget(self):
+        # The exact ceiling is 14/11 mA.
+        self.assertIn("ceiling (rounded down) 1.272 mA", estimate(active=46).stdout)
+        result = estimate(idle="1.000001")
+        self.assertEqual(result.returncode, 1)
+        self.assertIn("Over budget by less than 0.001 mAh", result.stdout)
+
+    def test_rejects_invalid_assumptions_before_estimation(self):
+        for bad in (dict(days=0), dict(capacity=0), dict(seconds=3601),
+                    dict(seconds=0), dict(active=-1), dict(idle="NaN")):
+            with self.subTest(bad=bad):
+                result = estimate(**bad)
+                self.assertEqual(result.returncode, 2)
+                self.assertEqual(result.stdout, "")
+
+
+if __name__ == "__main__":
+    unittest.main()

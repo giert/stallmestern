@@ -6,6 +6,40 @@ Current setup:
 
 ![physical_setup](https://raw.githubusercontent.com/giert/stallmestern/main/setup.jpg)
 
+## Plan an hourly battery budget
+
+Use `battery_budget.py` to find the highest average idle current that fits
+a target number of days. The estimate uses only the numbers you enter.
+Actual battery life remains unverified.
+
+Try this **invented example** from the repository root with Python 3.
+
+```sh
+python -I -B battery_budget.py --usable-mah 3600 --days 30 --active-s 300 --active-ma 49 --idle-ma 1
+```
+
+Enter the capacity available after any reserve. Both currents should
+cover the whole system at the battery. Include regulator losses and anything that
+stays powered. Count all active time per hour, including startup, warm-up,
+observation and storage. Use the time-weighted mean current for those
+phases. The remaining seconds use the idle current.
+
+In this example, 30 days contain 60 active hours and 660 idle hours.
+The active load uses 2,940 mAh. That leaves 660 mAh for idle time, so
+the idle current ceiling is 1 mA.
+
+| Target | Idle current | Estimated charge needed | Result with 3,600 mAh |
+| --- | ---: | ---: | --- |
+| 30 days | 1 mA | 3,600 mAh | No margin |
+| 30 days | 2 mA | 4,260 mAh | Short by 660 mAh |
+| 60 days | 0 mA | 5,880 mAh | Active load alone exceeds the budget |
+
+If the active load alone exceeds the budget, reducing idle current cannot
+close the gap. Check the active load and usable capacity assumptions.
+The calculation repeats one hour throughout the target period. It assumes
+no particular sleep capability, warm-up duration or battery for the sketch.
+Exit codes are 0 within budget, 1 over budget and 2 for invalid inputs.
+
 ## Check cold startup offline
 
 Before investigating a missing first row, check which step can prevent
@@ -158,9 +192,10 @@ detect a completely missing row.
 
 ## Offline logger checks
 
-Run both checks from the repository root with Python 3. They use only the standard library.
+Run these checks from the repository root with Python 3. They use only the standard library.
 
 ```sh
+python -I -B tests/test_battery_budget.py -v
 python -I -B tests/test_check_log.py -v
 python -I -B tests/test_timing.py -v
 ```
