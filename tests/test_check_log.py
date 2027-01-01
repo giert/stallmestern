@@ -131,7 +131,8 @@ class CheckLogTests(unittest.TestCase):
             "Line 3: uptime format (ms).",
             "Line 4: uptime format (ms), zero, lower than previous line. "
             "Interval unknown (possible rollover or restart).",
-            "Line 5: uptime format (ms), +4294967295 ms from previous line.",
+            "Line 5: uptime format (ms), +4294967295 ms from previous line. "
+            "Recorded gap over 1 h. Missed readings unconfirmed.",
             "Line 6: logger header.",
             "Line 7: uptime format (ms), zero.",
             "Header, field counts and line endings passed.",
@@ -184,7 +185,8 @@ class CheckLogTests(unittest.TestCase):
         self.assertEqual(report.stdout.splitlines()[1:5], [
             "Line 2: uptime format (ms), zero.",
             "Line 3: uptime format (ms), +3600000 ms from previous line.",
-            "Line 4: uptime format (ms), +7200000 ms from previous line.",
+            "Line 4: uptime format (ms), +7200000 ms from previous line. "
+            "Recorded gap over 1 h. Missed readings unconfirmed.",
             "Line 5: uptime format (ms), +0 ms from previous line, identical row bytes.",
         ])
 
@@ -229,7 +231,8 @@ class CheckLogTests(unittest.TestCase):
         self.assertEqual(lost, HEADER + CALENDAR + CALENDAR.replace(b"4:5:6", b"6:5:6"))
         report = self.check_copy(lost, "--time-formats")
         self.assertEqual(report.returncode, 0, report.stderr)
-        self.assertIn("Line 3: calendar format, +7200 s from previous line.", report.stdout)
+        self.assertIn("Line 3: calendar format, +7200 s from previous line. "
+                      "Recorded gap over 1 h. Missed readings unconfirmed.", report.stdout)
 
         # Only the middle timestamp and its comma survive before the next append.
         joined = export((1, 5, CALENDAR.index(b",") + 1), last)
@@ -258,7 +261,8 @@ class CheckLogTests(unittest.TestCase):
             "Line 1: logger header.",
             "Line 2: calendar format.",
             "Line 3: calendar format, +3600 s from previous line.",
-            "Line 4: calendar format, +7200 s from previous line.",
+            "Line 4: calendar format, +7200 s from previous line. "
+            "Recorded gap over 1 h. Missed readings unconfirmed.",
             "Line 5: uptime format (ms).",
             "Line 6: uptime format (ms), zero, lower than previous line. "
             "Interval unknown (possible rollover or restart).",
@@ -322,6 +326,44 @@ class CheckLogTests(unittest.TestCase):
             "Line 3: calendar format, +1 s from previous line.",
             "Line 4: calendar format, +0 s from previous line, identical row bytes.",
             "Line 5: calendar format, -1 s from previous line.",
+        ])
+
+    def test_hourly_gap_after_damage_and_repeat(self):
+        earlier = CALENDAR.replace(b"4:5:6", b"1:5:6")
+        later = CALENDAR.replace(b"4:5:6", b"7:5:6")
+        following = CALENDAR.replace(b"4:5:6", b"8:5:6")
+        data = HEADER + earlier + b"bad\r\n" + CALENDAR * 2 + later + following
+        plain = self.check_copy(data)
+        report = self.check_copy(data, "--time-formats")
+        self.assertEqual(plain.returncode, 1)
+        self.assertEqual(report.returncode, 1)
+        self.assertEqual(plain.stdout, "")
+        self.assertEqual(report.stderr, plain.stderr)
+        self.assertEqual(report.stderr.strip(),
+                         "Line 3: expected six nonempty unquoted fields on one line.")
+        self.assertEqual(report.stdout.splitlines(), [
+            "Line 1: logger header.",
+            "Line 2: calendar format.",
+            "Line 4: calendar format.",
+            "Line 5: calendar format, +0 s from previous line, identical row bytes.",
+            "Line 6: calendar format, +10800 s from previous line. "
+            "Recorded gap over 1 h. Missed readings unconfirmed.",
+            "Line 7: calendar format, +3600 s from previous line.",
+        ])
+
+    def test_hourly_gap_uses_forward_differences_in_each_clock_unit(self):
+        hour = CALENDAR.replace(b"4:5:6", b"5:5:6")
+        over = CALENDAR.replace(b"4:5:6", b"6:5:7")
+        counters = b"".join(ms + UPTIME[1:] for ms in (b"0", b"3600000", b"7200001", b"0"))
+        report = self.check_copy(HEADER + CALENDAR + hour + over + CALENDAR + counters,
+                                 "--time-formats")
+        self.assertEqual(report.returncode, 0, report.stderr)
+        gaps = [line for line in report.stdout.splitlines() if "Recorded gap" in line]
+        self.assertEqual(gaps, [
+            "Line 4: calendar format, +3601 s from previous line. "
+            "Recorded gap over 1 h. Missed readings unconfirmed.",
+            "Line 8: uptime format (ms), +3600001 ms from previous line. "
+            "Recorded gap over 1 h. Missed readings unconfirmed.",
         ])
 
     def test_repeated_timestamp_after_damage_and_clock_reversal(self):
