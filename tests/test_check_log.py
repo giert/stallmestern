@@ -279,10 +279,39 @@ class CheckLogTests(unittest.TestCase):
         self.assertEqual(result.stdout.splitlines(), [
             "Line 1: logger header.",
             "Line 2: calendar format.",
-            "Line 3: calendar format, invalid date or time.",
+            "Line 3: calendar format, invalid date.",
             "Line 4: calendar format.",
             "Line 6: calendar format.",
         ])
+
+    def test_calendar_errors_before_new_year_leave_next_pair_comparable(self):
+        def row(stamp):
+            return stamp + UPTIME[1:]
+
+        before = HEADER + row(b"2026/12/31 22:0:0")
+        after = row(b"2027/1/1 0:0:0") + row(b"2027/1/1 1:0:0")
+        control = self.check_copy(before + row(b"2026/12/31 23:0:0") + after,
+                                  "--time-formats")
+        self.assertEqual(control.returncode, 0, control.stderr)
+        self.assertEqual(control.stdout.count("+3600 s from previous line."), 3)
+
+        for stamp, issue in (
+            (b"2026/12/32 23:0:0", "invalid date"),
+            (b"2026/12/31 24:0:0", "invalid time of day"),
+            (b"2026/12/32 23:60:0", "invalid date and time of day"),
+        ):
+            with self.subTest(stamp=stamp):
+                data = before + row(stamp) + after
+                report = self.check_copy(data, "--time-formats")
+                self.assertEqual(report.returncode, 0, report.stderr)
+                self.assertEqual(report.stdout.splitlines(), [
+                    "Line 1: logger header.",
+                    "Line 2: calendar format.",
+                    f"Line 3: calendar format, {issue}.",
+                    "Line 4: calendar format.",
+                    "Line 5: calendar format, +3600 s from previous line.",
+                    "Header, field counts and line endings passed.",
+                ])
 
     def test_calendar_differences_across_midnight_repeat_and_reversal(self):
         before = b"2024/2/29 23:59:59" + UPTIME[1:]
