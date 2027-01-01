@@ -216,8 +216,19 @@ exactly like one six-field row with uptime `1219345`. It passes the structural
 check. Keep the original and compare with an independent record if available.
 The file alone cannot tell you where to split those digits.
 
-The exit code is 0 for a structural pass, 1 for a flagged file and 2 for a
-command or read error.
+### Does the copy contain data rows?
+
+| Result | Exit code | What to do |
+| --- | --- | --- |
+| Command or read error | 2 | Check the command, path and read access. The check did not finish. |
+| Empty file (0 bytes) | 1 | Verify that the copy contains the expected export. |
+| Line warning | 1 | Inspect the flagged lines on a copy that preserves the original bytes. |
+| Logger headers only | 0 | The headers are complete, but there are no data rows to analyse. |
+| Header, field counts and line endings passed | 0 | At least one data row passed the structural check. |
+
+Exit code 0 alone cannot tell you whether the file contains readings.
+Check the final message even when using `--time-formats`. Neither an empty
+copy nor a header-only copy explains why readings are absent.
 
 ### Reading the Time column
 
