@@ -276,7 +276,7 @@ counter value. Here is how to read an invented sequence.
 | 3 | `2026/2/3 5:5:6` | Calendar format, +3600 s from previous line |
 | 4 | `2026/2/3 7:5:6` | Calendar format, +7200 s from previous line |
 | 5 | `4294967295` | Uptime format (ms) |
-| 6 | `0` | Uptime format (ms), zero, lower than previous line |
+| 6 | `0` | Uptime format (ms), zero, lower than previous line. Interval unknown (possible rollover or restart). |
 | 7 | `2026/2/3 8:5:6` | Calendar format |
 | 8 | Header | Logger header |
 | 9 | `2026/2/3 9:5:6` | Calendar format |
@@ -286,11 +286,22 @@ calendar timestamps. A negative difference means the clock value went
 backward. The CSV gives no time zone or history of clock adjustments.
 These differences alone cannot establish elapsed time or a missing sample.
 
-Lines 5 and 6 are consistent with a 32-bit counter rollover. A decrease
-alone cannot prove rollover, restart or an outage. The sketch repeats the
-header at startup. Comparisons stop at any header, damaged line or change
-of format. Keep uptime separate from calendar time unless you have an
-independent time reference.
+Even the exact step from `4294967295` to `0` on lines 5 and 6 cannot
+establish a one-millisecond interval. Check for a startup header and compare
+with an independent record of power or time if available. If the cause is
+unclear, leave the interval unknown. A drop alone cannot establish a missed
+observation.
+
+For example, two invented histories give identical CSV bytes. A continuous
+32-bit counter can go from `4294937296` to `30000` across zero in 60 seconds.
+A restart can also leave `30000` as the next counter if the startup header
+write saved zero bytes. In either case, a following `90000` shows a change
+of `+60000 ms` from `30000` only. The timestamps cannot verify how long the
+logger collected each sample.
+
+Comparisons stop at any header, damaged line or change of format. Keep
+uptime separate from calendar time unless you have an independent time
+reference.
 
 For adjacent uptime counters, the report shows increases and repeats in
 milliseconds. For example, counters of `0`, `3600000`, `10800000` and
@@ -304,9 +315,7 @@ Line 5: uptime format (ms), +0 ms from previous line.
 
 If you expected hourly readings, inspect lines 4 and 5 against an independent
 record. The counter advanced by two hours and then repeated. These numbers
-alone cannot tell you whether a reading was missed or duplicated. When the
-counter decreases, the report says `lower than previous line` and leaves
-the interval unknown.
+alone cannot tell you whether a reading was missed or duplicated.
 
 An impossible date or time also breaks the comparison. The report labels
 invalid calendar values and unrecognized formats without changing the
