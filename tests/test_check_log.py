@@ -64,6 +64,44 @@ class CheckLogTests(unittest.TestCase):
                 self.assertIn(f"Line 2: logger header starts at byte {cut + 1}.", errors[0])
                 self.assertIn("Line 3: possible truncated final row", errors[1])
 
+    def test_bytes_after_restart_header_between_complete_rows(self):
+        for ending, start in ((b"", 65), (b"\r", 66)):
+            for suffix in (b"12\r\n", UPTIME):
+                with self.subTest(ending=ending, start=start, suffix=suffix):
+                    joined = HEADER[:-2] + ending + suffix
+                    result = self.check_copy(HEADER + CALENDAR + joined + UPTIME)
+                    self.assertEqual(result.returncode, 1)
+                    self.assertEqual(result.stdout, "")
+                    self.assertEqual(result.stderr.strip(),
+                                     "Line 3: expected CRLF after logger header. "
+                                     f"Inspect bytes from position {start} on this line.")
+
+    def test_damaged_first_header_ending_does_not_hide_later_cut(self):
+        problems = runpy.run_path(str(CHECKER))["problems"]
+        for first, warning in ((HEADER[:-2] + UPTIME, "position 65"),
+                               (HEADER[:-1] + UPTIME, "position 66"),
+                               (HEADER[:-2] + b"\n", "found LF")):
+            with self.subTest(first=first):
+                errors = list(problems(io.BytesIO(first + CALENDAR + UPTIME[:-1])))
+                self.assertEqual(len(errors), 2)
+                self.assertTrue(errors[0].startswith("Line 1:"))
+                self.assertIn(warning, errors[0])
+                self.assertIn("Line 3: possible truncated final row", errors[1])
+
+    def test_header_at_eof_has_no_following_bytes_to_inspect(self):
+        problems = runpy.run_path(str(CHECKER))["problems"]
+        for tail in (HEADER[:-2], HEADER[:-1]):
+            self.assertEqual(list(problems(io.BytesIO(HEADER + tail))),
+                             ["Line 2: incomplete logger header ending (missing CRLF)."])
+
+    def test_joined_header_and_cut_at_end_of_same_line(self):
+        result = self.check_copy(HEADER + CALENDAR + HEADER[:-2] + UPTIME[:-1])
+        self.assertEqual(result.returncode, 1)
+        self.assertEqual(result.stderr.splitlines(), [
+            "Line 3: expected CRLF after logger header. Inspect bytes from position 65 on this line.",
+            "Line 3: possible truncated final row (missing CRLF).",
+        ])
+
     def test_join_can_leave_plausible_humidity_but_extra_fields(self):
         joined = CALENDAR[:-3] + UPTIME  # 52.0 followed by uptime 0
         self.assertEqual(joined.split(b",")[5], b"52.00")
