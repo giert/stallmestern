@@ -120,6 +120,34 @@ class CheckLogTests(unittest.TestCase):
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertEqual(result.stderr, "")
 
+    def test_mixed_export_reports_each_observable_problem_in_order(self):
+        damaged_header = HEADER[:-3] + b"\r\n"
+        joined = b"12" + HEADER[:-2] + b"\n"
+        ambiguous = b"12" + b"19345" + UPTIME[1:]
+        data = damaged_header + joined + CALENDAR + ambiguous + UPTIME[:-3]
+        result = self.check_copy(data)
+        self.assertEqual(result.returncode, 1)
+        self.assertEqual(result.stdout, "")
+        self.assertEqual(result.stderr.splitlines(), [
+            "Line 1: expected the exact logger header ending in CRLF. "
+            "Checking later lines against the logger format.",
+            "Line 2: expected CRLF, found LF.",
+            "Line 2: logger header starts at byte 3. "
+            "Check for an interrupted write before restart.",
+            "Line 5: possible truncated final row (missing CRLF).",
+        ])
+
+    def test_lf_conversion_alone_only_reports_line_endings(self):
+        data = (HEADER + CALENDAR + HEADER + UPTIME).replace(b"\r\n", b"\n")
+        result = self.check_copy(data)
+        self.assertEqual(result.returncode, 1)
+        self.assertEqual(result.stderr.splitlines(), [
+            "Line 1: expected CRLF after logger header, found LF.",
+            "Line 2: expected CRLF, found LF.",
+            "Line 3: expected CRLF after logger header, found LF.",
+            "Line 4: expected CRLF, found LF.",
+        ])
+
     def test_every_nonempty_short_prefix_and_invalid_structure(self):
         problems = runpy.run_path(str(CHECKER))["problems"]
         for cut in range(1, len(UPTIME)):

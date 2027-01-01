@@ -56,19 +56,35 @@ Line 3: expected CRLF after logger header. Inspect bytes from position 65 on thi
 If a carriage return survives, inspection starts at byte 66. Use a copy
 that preserves line endings. Check the surrounding lines separately and
 keep the extra bytes intact. They could be a fragment or a whole reading.
-When the first header text is complete, the checker continues reporting
-later lines even if that header's line ending is damaged.
 
 If only `12` survives before the next uptime of `19345`, the result looks
 exactly like one six-field row with uptime `1219345`. It passes the structural
 check. Keep the original and compare with an independent record if available.
 The file alone cannot tell you where to split those digits.
 
-Editing or exporting can change line endings. A pass cannot verify the
-readings or detect a completely missing row.
-
 The exit code is 0 for a structural pass, 1 for a flagged file and 2 for a
 command or read error.
+
+### Reading several warnings together
+
+Count physical lines from 1, including headers. Each LF ends a line, even
+when the preceding CR is missing. If the first header is unrecognized,
+verify that you selected a logger export. The checker still tests later
+lines against the expected format.
+
+In this invented example, four warnings point to three physical lines.
+
+| Line | Example input | Checker result |
+| --- | --- | --- |
+| 1 | First header missing its last character | Header mismatch |
+| 2 | `12` followed by a restart header and LF | LF without CR and a header starting at byte 3 |
+| 3 | Intact calendar row | Pass |
+| 4 | Ambiguous uptime `1219345` | Pass |
+| 5 | Cut inside the humidity value | Missing CRLF, possible truncation |
+
+Editing or exporting can change line endings. An LF warning alone cannot
+establish an interrupted write. A pass cannot verify the readings or
+detect a completely missing row.
 
 ## Offline logger checks
 

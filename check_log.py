@@ -12,12 +12,16 @@ HEADER = b"Time, Dust, Relative loudness, CO2 (ppm), Temp (C), Humidity (%)"
 def problems(stream):
     """Inspect physical lines. The sketch writes unquoted fields with println."""
     first = stream.readline()
-    if not first.startswith(HEADER):
-        yield "Line 1: expected the exact logger header ending in CRLF."
-        return
+    if first.startswith(HEADER):
+        lines = enumerate(chain((first,), stream), start=1)
+    else:
+        yield ("Line 1: expected the exact logger header ending in CRLF. "
+               "Checking later lines against the logger format.")
+        lines = enumerate(stream, start=2)
 
-    for number, line in enumerate(chain((first,), stream), start=1):
-        if line.startswith(HEADER):
+    for number, line in lines:
+        is_header = line.startswith(HEADER)
+        if is_header:
             tail = line[len(HEADER):]
             if tail == b"\r\n":
                 continue
@@ -30,16 +34,17 @@ def problems(stream):
             start = len(HEADER) + (2 if tail.startswith(b"\r") else 1)
             yield (f"Line {number}: expected CRLF after logger header. "
                    f"Inspect bytes from position {start} on this line.")
-            # A joined line can also be cut at the other end.
-            if line.endswith(b"\r\n"):
-                continue
 
         if not line.endswith(b"\n"):
             yield f"Line {number}: possible truncated final row (missing CRLF)."
-        elif not line.endswith(b"\r\n"):
+            continue
+
+        # LF still delimits a physical line. Check its contents independently.
+        has_crlf = line.endswith(b"\r\n")
+        if not has_crlf:
             yield f"Line {number}: expected CRLF, found LF."
-        else:
-            row = line[:-2]
+        if not is_header:
+            row = line[:-2] if has_crlf else line[:-1]
             if row.endswith(HEADER):
                 start = len(row) - len(HEADER) + 1
                 yield (f"Line {number}: logger header starts at byte {start}. "
