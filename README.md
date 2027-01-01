@@ -19,7 +19,7 @@ python -I -B check_log.py "example.csv"
 The checker opens the copy read-only and reports line numbers without printing
 readings. It expects the sketch's exact header, six nonempty unquoted fields
 and CRLF line endings. It accepts zero values, both timestamp formats and
-repeated headers after a restart.
+repeated headers on their own lines after a restart.
 
 For example, an interrupted write can leave `48.5` in place of `48.50`.
 All six fields are present. If this happens on the second reading,
@@ -35,6 +35,14 @@ remaining fields of the later reading reveal the extra data.
 
 ```text
 Line 3: found 11 fields, expected 6. Check for joined rows or extra commas.
+```
+
+If a restart appends the header after a partial uptime of `12`, the line
+starts with `12Time` and still has six fields. The checker locates the exact
+header, counting from byte 1 of that line. Keep the preceding bytes intact.
+
+```text
+Line 3: logger header starts at byte 3. Check for an interrupted write before restart.
 ```
 
 If only `12` survives before the next uptime of `19345`, the result looks

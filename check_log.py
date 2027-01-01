@@ -23,6 +23,11 @@ def problems(stream):
             continue  # The sketch repeats the header on restart.
         else:
             row = line[:-2]
+            if row.endswith(HEADER):
+                start = len(row) - len(HEADER) + 1
+                yield (f"Line {number}: logger header starts at byte {start}. "
+                       "Check for an interrupted write before restart.")
+                continue
             fields = row.split(b",")
             if len(fields) > 6:
                 yield (f"Line {number}: found {len(fields)} fields, expected 6. "

@@ -44,6 +44,26 @@ class CheckLogTests(unittest.TestCase):
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertEqual(result.stderr, "")
 
+    def test_restart_header_after_partial_uptime_still_has_six_fields(self):
+        joined = b"12" + HEADER
+        self.assertEqual(len(joined.split(b",")), 6)
+        result = self.check_copy(HEADER + CALENDAR + joined + UPTIME)
+        self.assertEqual(result.returncode, 1)
+        self.assertEqual(result.stdout, "")
+        self.assertEqual(result.stderr.strip(),
+                         "Line 3: logger header starts at byte 3. "
+                         "Check for an interrupted write before restart.")
+
+    def test_restart_header_position_after_each_short_prefix(self):
+        problems = runpy.run_path(str(CHECKER))["problems"]
+        for cut in range(1, len(CALENDAR)):
+            with self.subTest(cut=cut):
+                data = HEADER + CALENDAR[:cut] + HEADER + UPTIME[:-1]
+                errors = list(problems(io.BytesIO(data)))
+                self.assertEqual(len(errors), 2)
+                self.assertIn(f"Line 2: logger header starts at byte {cut + 1}.", errors[0])
+                self.assertIn("Line 3: possible truncated final row", errors[1])
+
     def test_join_can_leave_plausible_humidity_but_extra_fields(self):
         joined = CALENDAR[:-3] + UPTIME  # 52.0 followed by uptime 0
         self.assertEqual(joined.split(b",")[5], b"52.00")
