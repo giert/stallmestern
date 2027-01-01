@@ -36,9 +36,12 @@ def time_format(field, previous):
     return "unrecognized time format", None
 
 
-def problems(stream, report_time=None):
+def problems(stream, report_time=None, *, on_row=None):
     """Inspect physical lines. The sketch writes unquoted fields with println."""
     first = stream.readline()
+    if not first:
+        yield "Empty file (0 bytes). No logger header or data rows."
+        return
     if first.startswith(HEADER):
         lines = enumerate(chain((first,), stream), start=1)
     else:
@@ -89,9 +92,12 @@ def problems(stream, report_time=None):
             elif (b"\r" in row or b'"' in row or len(fields) != 6
                   or not all(field.strip() for field in fields)):
                 yield f"Line {number}: expected six nonempty unquoted fields on one line."
-            elif report_time and has_crlf:
-                label, current = time_format(fields[0], previous)
-                report_time(f"Line {number}: {label}.")
+            elif has_crlf:
+                if on_row:
+                    on_row()
+                if report_time:
+                    label, current = time_format(fields[0], previous)
+                    report_time(f"Line {number}: {label}.")
 
 
 def main():
@@ -100,20 +106,30 @@ def main():
                         help="label time formats and compare adjacent calendar timestamps")
     parser.add_argument("file", type=Path, help="local copy of the logger CSV")
     args = parser.parse_args()
+    has_rows = False
+
+    def mark_row():
+        nonlocal has_rows
+        has_rows = True
+
     try:
         if not args.file.is_file():
             parser.error("expected a regular file")
         # Binary mode preserves the distinction between CR, LF and CRLF.
         with args.file.open("rb") as stream:
             failed = False
-            for problem in problems(stream, report_time=print if args.time_formats else None):
+            for problem in problems(stream, report_time=print if args.time_formats else None,
+                                    on_row=mark_row):
                 print(problem, file=sys.stderr)
                 failed = True
     except OSError:
         parser.error("could not read the file")
     if failed:
         return 1
-    print("Header, field counts and line endings passed.")
+    if has_rows:
+        print("Header, field counts and line endings passed.")
+    else:
+        print("Logger headers only. No data rows.")
     return 0
 
 

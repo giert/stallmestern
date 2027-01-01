@@ -28,6 +28,35 @@ class CheckLogTests(unittest.TestCase):
             self.assertEqual(path.read_bytes(), data)
             return result
 
+    def test_missing_copy_is_not_created(self):
+        with tempfile.TemporaryDirectory() as folder:
+            path = Path(folder) / "missing.csv"
+            result = subprocess.run(
+                [sys.executable, "-I", "-B", str(CHECKER), str(path)],
+                capture_output=True, text=True,
+            )
+            self.assertEqual(result.returncode, 2)
+            self.assertIn("expected a regular file", result.stderr)
+            self.assertFalse(path.exists())
+
+    def test_empty_copy_and_headers_without_data(self):
+        empty = self.check_copy(b"")
+        self.assertEqual(empty.returncode, 1)
+        self.assertEqual(empty.stdout, "")
+        self.assertEqual(empty.stderr, "Empty file (0 bytes). No logger header or data rows.\n")
+
+        note = "Logger headers only. No data rows.\n"
+        single = self.check_copy(HEADER)
+        self.assertEqual(single.returncode, 0, single.stderr)
+        self.assertEqual(single.stdout, note)
+        repeated = self.check_copy(HEADER * 2, "--time-formats")
+        self.assertEqual(repeated.returncode, 0, repeated.stderr)
+        self.assertEqual(repeated.stdout, "Line 1: logger header.\nLine 2: logger header.\n" + note)
+
+        populated = self.check_copy(HEADER + UPTIME + HEADER)
+        self.assertEqual(populated.returncode, 0, populated.stderr)
+        self.assertEqual(populated.stdout, "Header, field counts and line endings passed.\n")
+
     def test_quiet_rows_can_hide_a_retry_or_a_lost_reading(self):
         model = runpy.run_path(str(ROOT / "tests" / "test_timing.py"))
         sink_type = model["AppendSink"]
