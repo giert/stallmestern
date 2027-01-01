@@ -65,6 +65,39 @@ The file alone cannot tell you where to split those digits.
 The exit code is 0 for a structural pass, 1 for a flagged file and 2 for a
 command or read error.
 
+### Reading the Time column
+
+To label timestamp formats by physical line without printing readings, run
+
+```sh
+python -I -B check_log.py --time-formats "example.csv"
+```
+
+The sketch writes a calendar value such as `2026/2/3 4:5:6` when its clock
+read succeeds. Otherwise it writes uptime in milliseconds. Zero is a valid
+counter value. Here is how to read an invented sequence.
+
+| Line | First field | What the checker reports |
+| --- | --- | --- |
+| 1 | Header | Logger header |
+| 2 | `2026/2/3 4:5:6` | Calendar format |
+| 3 | `4294967295` | Uptime format (ms) |
+| 4 | `0` | Uptime format (ms), zero, lower than previous line |
+| 5 | `4294967295` | Uptime format (ms) |
+| 6 | Header | Logger header |
+| 7 | `0` | Uptime format (ms), zero |
+
+Lines 3 and 4 are consistent with a 32-bit counter rollover. A decrease
+alone cannot prove rollover, restart or an outage. The sketch repeats the
+header at startup. Comparisons stop at any header, damaged line or change
+of format. Keep uptime separate from calendar time unless you have an
+independent time reference.
+
+Labels describe the first field's format. They cannot verify a date or
+clock setting. An unrecognized format is labelled and does not change the
+structural exit code. Lines with structural warnings keep their original
+diagnostics and receive no time label.
+
 ### Reading several warnings together
 
 Count physical lines from 1, including headers. Each LF ends a line, even
