@@ -129,11 +129,47 @@ class CheckLogTests(unittest.TestCase):
             "Line 1: logger header.",
             "Line 2: calendar format.",
             "Line 3: uptime format (ms).",
-            "Line 4: uptime format (ms), zero, lower than previous line.",
+            "Line 4: uptime format (ms), zero, lower than previous line. "
+            "Interval unknown (possible rollover or restart).",
             "Line 5: uptime format (ms), +4294967295 ms from previous line.",
             "Line 6: logger header.",
             "Line 7: uptime format (ms), zero.",
             "Header, field counts and line endings passed.",
+        ])
+
+    def test_uptime_drop_cannot_distinguish_rollover_from_restart(self):
+        model = runpy.run_path(str(ROOT / "tests" / "test_timing.py"))
+        readings = ("0.00", "14", "612.00", "0.00", "48.50")
+
+        def row(ms):
+            return model["measurement_row"](None, ms, readings)
+
+        # A continuous counter crosses zero between the first two writes.
+        wrap = 2**32
+        continuous = model["AppendSink"](limit=100)
+        continuous.println(model["CSV_HEADER"])
+        for ms in (wrap - 30_000, wrap + 30_000, wrap + 90_000):
+            continuous.println(row(ms))
+
+        # A restart leaves the same bytes if the new header write accepts nothing.
+        restarted = model["AppendSink"](limit=100)
+        restarted.println(model["CSV_HEADER"])
+        restarted.println(row(wrap - 30_000))
+        restarted.limit = 0
+        self.assertEqual(restarted.println(model["CSV_HEADER"]), 0)
+        restarted.limit = 100
+        restarted.println(row(30_000))
+        restarted.println(row(90_000))
+        self.assertEqual(continuous.data, restarted.data)
+
+        report = self.check_copy(continuous.data, "--time-formats")
+        self.assertEqual(report.returncode, 0, report.stderr)
+        self.assertEqual(report.stderr, "")
+        self.assertEqual(report.stdout.splitlines()[1:4], [
+            "Line 2: uptime format (ms).",
+            "Line 3: uptime format (ms), lower than previous line. "
+            "Interval unknown (possible rollover or restart).",
+            "Line 4: uptime format (ms), +60000 ms from previous line.",
         ])
 
     def test_uptime_differences_show_increases_and_repeats(self):
@@ -187,7 +223,8 @@ class CheckLogTests(unittest.TestCase):
             "Line 3: calendar format, +3600 s from previous line.",
             "Line 4: calendar format, +7200 s from previous line.",
             "Line 5: uptime format (ms).",
-            "Line 6: uptime format (ms), zero, lower than previous line.",
+            "Line 6: uptime format (ms), zero, lower than previous line. "
+            "Interval unknown (possible rollover or restart).",
             "Line 7: calendar format.",
             "Line 8: logger header.",
             "Line 9: calendar format.",

@@ -32,7 +32,7 @@ def time_format(field, previous):
                 label += ", zero"
             if isinstance(previous, int):
                 if ms < previous:
-                    label += ", lower than previous line"
+                    label += ", lower than previous line. Interval unknown (possible rollover or restart)"
                 else:
                     label += f", +{ms - previous} ms from previous line"
             return label, ms
