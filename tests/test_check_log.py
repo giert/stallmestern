@@ -185,7 +185,7 @@ class CheckLogTests(unittest.TestCase):
             "Line 2: uptime format (ms), zero.",
             "Line 3: uptime format (ms), +3600000 ms from previous line.",
             "Line 4: uptime format (ms), +7200000 ms from previous line.",
-            "Line 5: uptime format (ms), +0 ms from previous line.",
+            "Line 5: uptime format (ms), +0 ms from previous line, identical row bytes.",
         ])
 
     def test_uptime_differences_stop_at_bad_rows_and_clock_changes(self):
@@ -320,8 +320,41 @@ class CheckLogTests(unittest.TestCase):
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertEqual(result.stdout.splitlines()[2:5], [
             "Line 3: calendar format, +1 s from previous line.",
-            "Line 4: calendar format, +0 s from previous line.",
+            "Line 4: calendar format, +0 s from previous line, identical row bytes.",
             "Line 5: calendar format, -1 s from previous line.",
+        ])
+
+    def test_repeated_timestamp_after_damage_and_clock_reversal(self):
+        changed = CALENDAR.replace(b",0,", b",407,")
+        earlier = CALENDAR.replace(b"4:5:6", b"3:5:6")
+        data = HEADER + CALENDAR + b"bad\r\n" + CALENDAR + changed + earlier + CALENDAR
+        plain = self.check_copy(data)
+        report = self.check_copy(data, "--time-formats")
+        self.assertEqual(plain.returncode, 1)
+        self.assertEqual(report.returncode, 1)
+        self.assertEqual(plain.stdout, "")
+        self.assertEqual(report.stderr, plain.stderr)
+        self.assertEqual(report.stderr.strip(),
+                         "Line 3: expected six nonempty unquoted fields on one line.")
+        self.assertEqual(report.stdout.splitlines(), [
+            "Line 1: logger header.",
+            "Line 2: calendar format.",
+            "Line 4: calendar format.",
+            "Line 5: calendar format, +0 s from previous line, bytes differ in column 3.",
+            "Line 6: calendar format, -3600 s from previous line.",
+            "Line 7: calendar format, +3600 s from previous line.",
+        ])
+
+    def test_repeated_timestamp_compares_bytes_including_formatting(self):
+        padded = CALENDAR.replace(b"4:5:6", b"04:05:06").replace(b"52.00", b"52.0")
+        changed = UPTIME.replace(b",14,", b",0,")
+        data = HEADER + CALENDAR + padded + UPTIME + changed
+        report = self.check_copy(data, "--time-formats")
+        self.assertEqual(report.returncode, 0, report.stderr)
+        self.assertEqual(report.stdout.splitlines()[2:5], [
+            "Line 3: calendar format, +0 s from previous line, bytes differ in columns 1, 6.",
+            "Line 4: uptime format (ms), zero.",
+            "Line 5: uptime format (ms), zero, +0 ms from previous line, bytes differ in column 3.",
         ])
 
     def test_time_formats_preserve_warnings_and_skip_damaged_lines(self):
