@@ -45,6 +45,20 @@ header, counting from byte 1 of that line. Keep the preceding bytes intact.
 Line 3: logger header starts at byte 3. Check for an interrupted write before restart.
 ```
 
+The join can also happen **after** the header. If the header runs directly
+into `12`, the line still has six fields. The first extra byte follows the
+64 bytes of header text.
+
+```text
+Line 3: expected CRLF after logger header. Inspect bytes from position 65 on this line.
+```
+
+If a carriage return survives, inspection starts at byte 66. Use a copy
+that preserves line endings. Check the surrounding lines separately and
+keep the extra bytes intact. They could be a fragment or a whole reading.
+When the first header text is complete, the checker continues reporting
+later lines even if that header's line ending is damaged.
+
 If only `12` survives before the next uptime of `19345`, the result looks
 exactly like one six-field row with uptime `1219345`. It passes the structural
 check. Keep the original and compare with an independent record if available.
