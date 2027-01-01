@@ -322,6 +322,22 @@ invalid calendar values and unrecognized formats without changing the
 structural exit code. It cannot verify the clock setting. Lines with
 structural warnings keep their original diagnostics and receive no time label.
 
+### When a field looks empty or zero
+
+The digit `0` is a valid reading. A binary NUL byte (`0x00`) can be
+invisible in a text editor and still leave six fields on the line.
+The checker flags the first NUL on each affected line.
+
+```text
+Line 3: first NUL (0x00) at byte 12. Check against an unedited copy.
+```
+
+Count from byte 1 of that line. Compare the surrounding bytes with an
+independent copy before interpreting the field. Keep the original intact.
+Deleting a NUL between digits could turn them into a different number.
+Other warnings on the same line still apply, and time comparisons stop
+at the affected line.
+
 ### Reading several warnings together
 
 Count physical lines from 1, including headers. Each LF ends a line, even

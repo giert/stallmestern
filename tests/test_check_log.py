@@ -423,6 +423,44 @@ class CheckLogTests(unittest.TestCase):
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertEqual(result.stderr, "")
 
+    def test_binary_nul_breaks_time_comparison_but_text_zero_passes(self):
+        middle = b"60000" + UPTIME[1:]
+        following = b"120000" + UPTIME[1:]
+        control = self.check_copy(HEADER + UPTIME + middle.replace(b"14", b"0") + following,
+                                  "--time-formats")
+        self.assertEqual(control.returncode, 0, control.stderr)
+        self.assertEqual(control.stdout.count("+60000 ms"), 2)
+
+        damaged = middle.replace(b"14", b"\x00\x00")
+        self.assertEqual(len(damaged.split(b",")), 6)
+        data = HEADER + UPTIME + damaged + following
+        plain = self.check_copy(data)
+        report = self.check_copy(data, "--time-formats")
+        self.assertEqual(plain.returncode, 1)
+        self.assertEqual(report.returncode, 1)
+        self.assertEqual(plain.stderr, report.stderr)
+        self.assertEqual(report.stderr.splitlines(), [
+            "Line 3: first NUL (0x00) at byte 12. Check against an unedited copy.",
+        ])
+        self.assertEqual(report.stdout.splitlines(), [
+            "Line 1: logger header.",
+            "Line 2: uptime format (ms), zero.",
+            "Line 4: uptime format (ms).",
+        ])
+
+    def test_nul_positions_preserve_header_and_truncation_warnings(self):
+        data = b"\x00" + HEADER[1:] + CALENDAR + b"12,\x00"
+        report = self.check_copy(data, "--time-formats")
+        self.assertEqual(report.returncode, 1)
+        self.assertEqual(report.stdout.splitlines(), ["Line 2: calendar format."])
+        self.assertEqual(report.stderr.splitlines(), [
+            "Line 1: first NUL (0x00) at byte 1. Check against an unedited copy.",
+            "Line 1: expected the exact logger header ending in CRLF. "
+            "Checking later lines against the logger format.",
+            "Line 3: first NUL (0x00) at byte 4. Check against an unedited copy.",
+            "Line 3: possible truncated final row (missing CRLF).",
+        ])
+
     def test_mixed_export_reports_each_observable_problem_in_order(self):
         damaged_header = HEADER[:-3] + b"\r\n"
         joined = b"12" + HEADER[:-2] + b"\n"

@@ -45,21 +45,22 @@ def problems(stream, report_time=None, *, on_row=None):
     if not first:
         yield "Empty file (0 bytes). No logger header or data rows."
         return
-    if first.startswith(HEADER):
-        lines = enumerate(chain((first,), stream), start=1)
-    else:
-        yield ("Line 1: expected the exact logger header ending in CRLF. "
-               "Checking later lines against the logger format.")
-        lines = enumerate(stream, start=2)
 
     current = None
     lf_lines = 0
-    for number, line in lines:
+    for number, line in enumerate(chain((first,), stream), start=1):
+        nul = line.find(b"\x00")
+        if nul >= 0:
+            yield f"Line {number}: first NUL (0x00) at byte {nul + 1}. Check against an unedited copy."
         if line.endswith(b"\n") and b"\r" not in line:
             lf_lines += 1
         # A header or malformed line breaks the chain for either clock.
         previous, current = current, None
         is_header = line.startswith(HEADER)
+        if number == 1 and not is_header:
+            yield ("Line 1: expected the exact logger header ending in CRLF. "
+                   "Checking later lines against the logger format.")
+            continue
         if is_header:
             tail = line[len(HEADER):]
             if tail == b"\r\n":
@@ -111,7 +112,7 @@ def problems(stream, report_time=None, *, on_row=None):
             elif (b"\r" in row or b'"' in row or len(fields) != 6
                   or not all(field.strip() for field in fields)):
                 yield f"Line {number}: expected six nonempty unquoted fields on one line."
-            elif has_crlf:
+            elif has_crlf and nul < 0:
                 if on_row:
                     on_row()
                 if report_time:
