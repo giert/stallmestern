@@ -111,22 +111,29 @@ counter value. Here is how to read an invented sequence.
 | --- | --- | --- |
 | 1 | Header | Logger header |
 | 2 | `2026/2/3 4:5:6` | Calendar format |
-| 3 | `4294967295` | Uptime format (ms) |
-| 4 | `0` | Uptime format (ms), zero, lower than previous line |
+| 3 | `2026/2/3 5:5:6` | Calendar format, +3600 s from previous line |
+| 4 | `2026/2/3 7:5:6` | Calendar format, +7200 s from previous line |
 | 5 | `4294967295` | Uptime format (ms) |
-| 6 | Header | Logger header |
-| 7 | `0` | Uptime format (ms), zero |
+| 6 | `0` | Uptime format (ms), zero, lower than previous line |
+| 7 | `2026/2/3 8:5:6` | Calendar format |
+| 8 | Header | Logger header |
+| 9 | `2026/2/3 9:5:6` | Calendar format |
 
-Lines 3 and 4 are consistent with a 32-bit counter rollover. A decrease
+Lines 3 and 4 show differences of one hour and two hours between adjacent
+calendar timestamps. A negative difference means the clock value went
+backward. The CSV gives no time zone or history of clock adjustments.
+These differences alone cannot establish elapsed time or a missing sample.
+
+Lines 5 and 6 are consistent with a 32-bit counter rollover. A decrease
 alone cannot prove rollover, restart or an outage. The sketch repeats the
 header at startup. Comparisons stop at any header, damaged line or change
 of format. Keep uptime separate from calendar time unless you have an
 independent time reference.
 
-Labels describe the first field's format. They cannot verify a date or
-clock setting. An unrecognized format is labelled and does not change the
-structural exit code. Lines with structural warnings keep their original
-diagnostics and receive no time label.
+An impossible date or time also breaks the comparison. The report labels
+invalid calendar values and unrecognized formats without changing the
+structural exit code. It cannot verify the clock setting. Lines with
+structural warnings keep their original diagnostics and receive no time label.
 
 ### Reading several warnings together
 
