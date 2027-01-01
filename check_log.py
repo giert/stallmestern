@@ -30,8 +30,11 @@ def time_format(field, previous):
             label = "uptime format (ms)"
             if ms == 0:
                 label += ", zero"
-            if isinstance(previous, int) and ms < previous:
-                label += ", lower than previous line"
+            if isinstance(previous, int):
+                if ms < previous:
+                    label += ", lower than previous line"
+                else:
+                    label += f", +{ms - previous} ms from previous line"
             return label, ms
     return "unrecognized time format", None
 
@@ -109,7 +112,7 @@ def problems(stream, report_time=None, *, on_row=None):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--time-formats", action="store_true",
-                        help="label time formats and compare adjacent calendar timestamps")
+                        help="compare adjacent calendar timestamps or uptime counters")
     parser.add_argument("file", type=Path, help="local copy of the logger CSV")
     args = parser.parse_args()
     has_rows = False

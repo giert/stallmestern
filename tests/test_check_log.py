@@ -130,10 +130,42 @@ class CheckLogTests(unittest.TestCase):
             "Line 2: calendar format.",
             "Line 3: uptime format (ms).",
             "Line 4: uptime format (ms), zero, lower than previous line.",
-            "Line 5: uptime format (ms).",
+            "Line 5: uptime format (ms), +4294967295 ms from previous line.",
             "Line 6: logger header.",
             "Line 7: uptime format (ms), zero.",
             "Header, field counts and line endings passed.",
+        ])
+
+    def test_uptime_differences_show_increases_and_repeats(self):
+        hour = b"3600000" + UPTIME[1:]
+        later = b"10800000" + UPTIME[1:]
+        data = HEADER + UPTIME + hour + later + later
+        plain = self.check_copy(data)
+        self.assertEqual(plain.returncode, 0, plain.stderr)
+        self.assertEqual(plain.stdout, "Header, field counts and line endings passed.\n")
+        report = self.check_copy(data, "--time-formats")
+        self.assertEqual(report.returncode, 0, report.stderr)
+        self.assertEqual(report.stdout.splitlines()[1:5], [
+            "Line 2: uptime format (ms), zero.",
+            "Line 3: uptime format (ms), +3600000 ms from previous line.",
+            "Line 4: uptime format (ms), +7200000 ms from previous line.",
+            "Line 5: uptime format (ms), +0 ms from previous line.",
+        ])
+
+    def test_uptime_differences_stop_at_bad_rows_and_clock_changes(self):
+        data = (HEADER + UPTIME + b"bad\r\n" + UPTIME + CALENDAR + UPTIME
+                + b"4294967296" + UPTIME[1:] + UPTIME)
+        report = self.check_copy(data, "--time-formats")
+        self.assertEqual(report.returncode, 1)
+        self.assertIn("Line 3: expected six nonempty", report.stderr)
+        self.assertEqual(report.stdout.splitlines(), [
+            "Line 1: logger header.",
+            "Line 2: uptime format (ms), zero.",
+            "Line 4: uptime format (ms), zero.",
+            "Line 5: calendar format.",
+            "Line 6: uptime format (ms), zero.",
+            "Line 7: unrecognized time format.",
+            "Line 8: uptime format (ms), zero.",
         ])
 
     def test_calendar_differences_stop_at_uptime_and_headers(self):
