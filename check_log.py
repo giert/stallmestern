@@ -69,6 +69,12 @@ def problems(stream, report_time=None, *, on_row=None):
             start = len(HEADER) + (2 if tail.startswith(b"\r") else 1)
             yield (f"Line {number}: expected CRLF after logger header. "
                    f"Inspect bytes from position {start} on this line.")
+        else:
+            # A CR at EOF belongs to the incomplete ending warning below.
+            stray = re.search(rb"\r[^\n]", line)
+            if stray:
+                yield (f"Line {number}: CR at byte {stray.start() + 1} is not followed by LF. "
+                       "Inspect both sides before interpreting the row.")
 
         if not line.endswith(b"\n"):
             yield f"Line {number}: possible truncated final row (missing CRLF)."
