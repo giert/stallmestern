@@ -225,6 +225,19 @@ If a carriage return survives, inspection starts at byte 66. Use a copy
 that preserves line endings. Check the surrounding lines separately and
 keep the extra bytes intact. They could be a fragment or a whole reading.
 
+If the line contains `12`, the full header text and another reading with
+no separator between them, the checker locates both boundaries.
+
+```text
+Line 3: logger header starts at byte 3. Inspect bytes from position 67 on this line.
+```
+
+Count from byte 1 of line 3. If a CR survives after the header, inspect
+from byte 68. Even a fragment like `34` after the header can leave the
+line with six fields. Keep the whole line for comparison with an independent
+record. The checker never splits it or uses it for a time comparison.
+With `--time-formats`, the next intact row starts a fresh comparison.
+
 If only `12` survives before the next uptime of `19345`, the result looks
 exactly like one six-field row with uptime `1219345`. It passes the structural
 check. Keep the original and compare with an independent record if available.

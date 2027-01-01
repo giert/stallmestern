@@ -254,6 +254,42 @@ class CheckLogTests(unittest.TestCase):
                          "Line 3: logger header starts at byte 3. "
                          "Check for an interrupted write before restart.")
 
+    def test_short_write_and_restart_keep_the_next_timestamp_independent(self):
+        first = CALENDAR.replace(b"4:5:6", b"8:5:6")
+        second = CALENDAR.replace(b"4:5:6", b"9:5:6")
+        prefix = HEADER + CALENDAR + b"12"
+        intact = self.check_copy(prefix + HEADER + first + second, "--time-formats")
+        self.assertEqual(intact.returncode, 1)
+        self.assertEqual(intact.stdout.splitlines(), [
+            "Line 1: logger header.",
+            "Line 2: calendar format.",
+            "Line 4: calendar format.",
+            "Line 5: calendar format, +3600 s from previous line.",
+        ])
+        for ending, start in ((b"", 67), (b"\r", 68)):
+            with self.subTest(ending=ending):
+                data = prefix + HEADER[:-2] + ending + first + second
+                report = self.check_copy(data, "--time-formats")
+                self.assertEqual(report.returncode, 1)
+                self.assertIn("Line 3: logger header starts at byte 3. "
+                              f"Inspect bytes from position {start} on this line.", report.stderr)
+                self.assertEqual(report.stdout.splitlines(), [
+                    "Line 1: logger header.",
+                    "Line 2: calendar format.",
+                    "Line 4: calendar format.",
+                ])
+
+    def test_header_between_two_fragments_cannot_pass_as_a_reading(self):
+        joined = b"12" + HEADER[:-2] + b"34\r\n"
+        self.assertEqual(len(joined.split(b",")), 6)
+        report = self.check_copy(HEADER + joined + UPTIME, "--time-formats")
+        self.assertEqual(report.returncode, 1)
+        self.assertIn("Line 2: logger header starts at byte 3.", report.stderr)
+        self.assertEqual(report.stdout.splitlines(), [
+            "Line 1: logger header.",
+            "Line 3: uptime format (ms), zero.",
+        ])
+
     def test_restart_header_position_after_each_short_prefix(self):
         problems = runpy.run_path(str(CHECKER))["problems"]
         for cut in range(1, len(CALENDAR)):
