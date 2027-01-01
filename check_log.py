@@ -89,10 +89,17 @@ def problems(stream, report_time=None, *, on_row=None):
             yield f"Line {number}: expected CRLF, found LF."
         if not is_header:
             row = line[:-2] if has_crlf else line[:-1]
-            if row.endswith(HEADER):
-                start = len(row) - len(HEADER) + 1
-                yield (f"Line {number}: logger header starts at byte {start}. "
-                       "Check for an interrupted write before restart.")
+            # Fragments on both sides of an exact header can still have six fields.
+            offset = row.rfind(HEADER)
+            if offset >= 0:
+                after = offset + len(HEADER)
+                message = f"Line {number}: logger header starts at byte {offset + 1}. "
+                if after == len(row):
+                    yield message + "Check for an interrupted write before restart."
+                else:
+                    if row.startswith(b"\r", after) and after + 1 < len(row):
+                        after += 1
+                    yield message + f"Inspect bytes from position {after + 1} on this line."
                 continue
             fields = row.split(b",")
             if len(fields) > 6:
