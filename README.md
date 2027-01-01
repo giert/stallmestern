@@ -100,6 +100,38 @@ header attempt. The model stops when replies run out. The sketch has no
 timeout in these waits. Whether `Serial` needs a listener depends on the
 board and core. Actual card recovery and durable writes remain unverified.
 
+### If logging stalls after startup
+
+If `could not open` appears **after measurements begin**, the sketch has
+already collected a sample. It prints this warning once for that sample,
+then retries opening the file without calling `SD.begin` again. While it
+retries, the main loop cannot collect another dust pulse or take fresh
+readings. Silence after the warning gives no evidence of recovery.
+
+The first row echoed after a successful retry can carry **old readings
+with a newer time**. The sketch calls `getTime()` again for each attempt.
+Treat the echoed time as the retry time when reviewing that sample.
+Look for subsequent rows on an unedited copy. An echo alone cannot
+confirm that the card stored the row.
+
+Reproduce the difference offline with the current sketch's 6,000 ms
+threshold and four invented short pulses.
+
+```sh
+python -I -B tests/test_timing.py -v -k sketch_assumptions -k runtime_open
+```
+
+| Simulated file opens | What the model shows |
+| --- | --- |
+| Every open succeeds | Four samples and four rows, with no open warning. |
+| First success at 18,200 ms | The sample taken at 6,100 ms gets the 18,200 ms timestamp. The pulse at 12,200 ms is missed. The next sample at 24,400 ms includes both pulses after recovery. |
+| All four attempts fail | One open warning. The same sample is still pending when the fake clock ends. |
+
+The model supplies pulse completions and open attempts at selected times.
+It omits intervening pulse timeouts and assumes an immediate, complete
+write once open. The retry loop specifies no delay or timeout. A failed
+open alone cannot establish whether a card was absent.
+
 ## Check a CSV copy for an incomplete last row
 
 Keep the original file untouched. Before opening it in a spreadsheet, make a
