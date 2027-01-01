@@ -339,9 +339,26 @@ In this invented example, four warnings point to three physical lines.
 | 4 | Ambiguous uptime `1219345` | Pass |
 | 5 | Cut inside the humidity value | Missing CRLF, possible truncation |
 
-Editing or exporting can change line endings. An LF warning alone cannot
-establish an interrupted write. A pass cannot verify the readings or
-detect a completely missing row.
+### Did the line endings change throughout the copy?
+
+The checker looks for a pattern starting with the exact header text and
+at least two LF-only lines, counting the header. If every line ends this
+way, the checker flags possible conversion after the individual warnings.
+Compare with a copy made before editing or exporting. Check any field
+warnings separately.
+
+If earlier lines use LF but the final row has no complete ending, the
+checker calls out the tail separately. For example, a copy ending in
+`48.50` with only its last LF removed and one cut inside the value at
+`48.5` both produce this summary after two LF lines.
+
+```text
+Lines 1-2 end in LF. Line 3 has no complete ending. Compare its final bytes with an unedited copy.
+```
+
+Keep the bytes as found. Adding a newline can hide a cut. Mixed LF and
+CRLF endings retain their line warnings without a file-wide summary.
+The checker cannot establish the cause or detect a completely missing row.
 
 ## Offline logger checks
 
