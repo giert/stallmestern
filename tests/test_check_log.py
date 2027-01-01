@@ -204,6 +204,43 @@ class CheckLogTests(unittest.TestCase):
             "Line 8: uptime format (ms), zero.",
         ])
 
+    def test_calendar_gap_cannot_distinguish_clock_step_from_lost_write(self):
+        model = runpy.run_path(str(ROOT / "tests" / "test_timing.py"))
+        readings = ("2.50", "0", "705.00", "-2.00", "52.00")
+
+        def export(*attempts):
+            sink = model["AppendSink"](limit=100)
+            for elapsed_hours, clock_hour, limit in attempts:
+                sink.limit = limit
+                clock = ((56, 2, 3, clock_hour, 5, 6), elapsed_hours * 3_600_000)
+                model["write_measurement"](readings, [clock], sink.write_file)
+            return HEADER + CALENDAR + sink.data
+
+        # The first row is at 4:5:6. Each later attempt is one hour apart.
+        last = (2, 6, 100)
+        regular = export((1, 5, 100), last)
+        control = self.check_copy(regular, "--time-formats")
+        self.assertEqual(control.returncode, 0, control.stderr)
+        self.assertEqual(control.stdout.count("+3600 s from previous line."), 2)
+
+        stepped = export((1, 6, 100))
+        lost = export((1, 5, 0), last)
+        self.assertEqual(stepped, lost)
+        self.assertEqual(lost, HEADER + CALENDAR + CALENDAR.replace(b"4:5:6", b"6:5:6"))
+        report = self.check_copy(lost, "--time-formats")
+        self.assertEqual(report.returncode, 0, report.stderr)
+        self.assertIn("Line 3: calendar format, +7200 s from previous line.", report.stdout)
+
+        # Only the middle timestamp and its comma survive before the next append.
+        joined = export((1, 5, CALENDAR.index(b",") + 1), last)
+        warning = self.check_copy(joined, "--time-formats")
+        self.assertEqual(warning.returncode, 1)
+        self.assertEqual(warning.stderr.strip(),
+                         "Line 3: found 7 fields, expected 6. "
+                         "Check for joined rows or extra commas.")
+        self.assertEqual(warning.stdout.splitlines(),
+                         ["Line 1: logger header.", "Line 2: calendar format."])
+
     def test_calendar_differences_stop_at_uptime_and_headers(self):
         hour = CALENDAR.replace(b"4:5:6", b"5:5:6")
         later = CALENDAR.replace(b"4:5:6", b"7:5:6")

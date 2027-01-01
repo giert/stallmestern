@@ -322,6 +322,30 @@ invalid calendar values and unrecognized formats without changing the
 structural exit code. It cannot verify the clock setting. Lines with
 structural warnings keep their original diagnostics and receive no time label.
 
+### Does a two-hour timestamp jump mean a reading was lost?
+
+Run `python -I -B check_log.py --time-formats "example.csv"` with the path
+to your copy. In this synthetic example the first row is on line 2 at
+`4:5:6`. Each write attempt is an hour after the previous one.
+
+| What happened in the example | What the checker can show |
+| --- | --- |
+| Both later writes succeed at `5:5:6` and `6:5:6` | Lines 3 and 4 each show `+3600 s`. |
+| The clock jumps ahead an extra hour before the next write | Line 3 shows `6:5:6` in the file and `+7200 s` in the report. |
+| The `5:5:6` write saves zero bytes, then `6:5:6` is saved | Exactly the same bytes and report as the clock jump. |
+| Only the `5:5:6` timestamp and comma survive before the next write | Line 3 has seven fields. The checker skips the time comparison. |
+
+For a `+7200 s` difference alone, look for an independent clock or write
+record before counting a missed reading. For seven fields, inspect the
+reported line on the copy. A join or an extra comma could explain it.
+Keep the original intact and leave uncertain rows unresolved.
+
+Run the comparison from the repository root with Python 3.
+
+```sh
+python -I -B tests/test_check_log.py -v -k calendar_gap
+```
+
 ### When a field looks empty or zero
 
 The digit `0` is a valid reading. A binary NUL byte (`0x00`) can be
