@@ -233,6 +233,8 @@ class TimingTests(unittest.TestCase):
                       "prevMeasureMillis = millis();", code)
         self.assertIn("lowpulseoccupancy / (INTERVAL_MS * 10.0)", code)
         self.assertIn("lowpulseoccupancy = 0; return commaValue((String) concentration);", code)
+        self.assertIn("String readLoudness() { "
+                      "return commaValue((String) analogRead(LOUDNESS_PIN)); }", code)
 
         self.assertIn("if (RTC.read(tm)) { return (String) tmYearToCalendar(tm.Year) + "
                       "'/' + tm.Month + '/' + tm.Day + ' ' + tm.Hour + ':' + "

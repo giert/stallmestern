@@ -132,6 +132,34 @@ It omits intervening pulse timeouts and assumes an immediate, complete
 write once open. The retry loop specifies no delay or timeout. A failed
 open alone cannot establish whether a card was absent.
 
+### Do two zero readings mean the hour was quiet?
+
+No. The sketch takes one analog reading for relative loudness per sample.
+Two zeros in the third column tell you only what those rows contain.
+Even a regular `+3600 s` difference in the time report cannot establish
+continuous coverage.
+
+This offline example starts with a zero at `4:5:6`. It supplies invented
+write attempts directly to the storage model, independent of sampling cadence.
+
+| What happens next | What survives in the export |
+| --- | --- |
+| A new zero is saved at `5:5:6` | Two complete rows, both zero |
+| A zero from `4:35:6` waits for a successful open at `5:5:6` | Exactly the same bytes |
+| A reading of `407` is echoed at `4:35:6` but its write accepts zero bytes. A new zero is saved at `5:5:6`. | Exactly the same bytes |
+| The final write stops inside the humidity value | Line 3 still has six fields but lacks its line ending |
+
+Run the comparison from the repository root with Python 3.
+
+```sh
+python -I -B tests/test_check_log.py -v -k quiet_rows
+```
+
+Keep the original unchanged. If a separate record of an open warning
+or echoed reading exists, compare it with the saved rows. Without
+independent evidence, leave the intervening period unknown. A missing
+line ending warrants inspection but cannot identify the cause.
+
 ## Check a CSV copy for an incomplete last row
 
 Keep the original file untouched. Before opening it in a spreadsheet, make a

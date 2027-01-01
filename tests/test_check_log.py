@@ -28,6 +28,52 @@ class CheckLogTests(unittest.TestCase):
             self.assertEqual(path.read_bytes(), data)
             return result
 
+    def test_quiet_rows_can_hide_a_retry_or_a_lost_reading(self):
+        model = runpy.run_path(str(ROOT / "tests" / "test_timing.py"))
+        sink_type = model["AppendSink"]
+        write = model["write_measurement"]
+        quiet = ("2.50", "0", "705.00", "-2.00", "52.00")
+        middle = ((56, 2, 3, 4, 35, 6), 1_800_000)
+        end = ((56, 2, 3, 5, 5, 6), 3_600_000)
+        prior = HEADER + CALENDAR
+
+        control = sink_type(limit=100)
+        write(quiet, [end], control.write_file)
+        self.assertEqual(control.data, CALENDAR.replace(b"4:5:6", b"5:5:6"))
+
+        delayed = sink_type(limit=100)
+        warnings = []
+        opens = iter([False, True])
+
+        def retry(row):
+            return next(opens) and delayed.write_file(row)
+
+        write(quiet, [middle, end], retry, warnings)
+        self.assertEqual(warnings, ["could not open"])
+        self.assertEqual(delayed.data, control.data)
+
+        lost = sink_type(limit=0)
+        write(("2.50", "407", *quiet[2:]), [middle], lost.write_file)
+        self.assertEqual(lost.counts, [0])
+        self.assertEqual(lost.echoes[0].split(",")[2], "407")
+        lost.limit = 100
+        write(quiet, [end], lost.write_file)
+        self.assertEqual(lost.data, control.data)
+
+        # The same bytes reach the checker in all three histories.
+        result = self.check_copy(prior + control.data, "--time-formats")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertIn("Line 3: calendar format, +3600 s from previous line.", result.stdout)
+
+        cut = sink_type(limit=len(control.data) - 3)
+        write(quiet, [end], cut.write_file)
+        self.assertEqual(cut.data, control.data[:-3])
+        self.assertEqual(len(cut.data.split(b",")), 6)
+        result = self.check_copy(prior + cut.data, "--time-formats")
+        self.assertEqual(result.returncode, 1)
+        self.assertEqual(result.stderr.strip(),
+                         "Line 3: possible truncated final row (missing CRLF).")
+
     def test_six_fields_can_hide_a_cut_inside_humidity(self):
         tail = UPTIME[:-3]  # The partial value 48.5 still looks numeric.
         self.assertEqual(len(tail.split(b",")), 6)
