@@ -279,6 +279,22 @@ header at startup. Comparisons stop at any header, damaged line or change
 of format. Keep uptime separate from calendar time unless you have an
 independent time reference.
 
+For adjacent uptime counters, the report shows increases and repeats in
+milliseconds. For example, counters of `0`, `3600000`, `10800000` and
+`10800000` after a header give these comparisons.
+
+```text
+Line 3: uptime format (ms), +3600000 ms from previous line.
+Line 4: uptime format (ms), +7200000 ms from previous line.
+Line 5: uptime format (ms), +0 ms from previous line.
+```
+
+If you expected hourly readings, inspect lines 4 and 5 against an independent
+record. The counter advanced by two hours and then repeated. These numbers
+alone cannot tell you whether a reading was missed or duplicated. When the
+counter decreases, the report says `lower than previous line` and leaves
+the interval unknown.
+
 An impossible date or time also breaks the comparison. The report labels
 invalid calendar values and unrecognized formats without changing the
 structural exit code. It cannot verify the clock setting. Lines with
