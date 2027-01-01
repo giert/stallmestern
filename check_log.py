@@ -11,6 +11,15 @@ from pathlib import Path
 HEADER = b"Time, Dust, Relative loudness, CO2 (ppm), Temp (C), Humidity (%)"
 
 
+def recorded_difference(delta, *, milliseconds=False):
+    """Compare the recorded values with one hour without inferring sample loss."""
+    unit, hour = ("ms", 3_600_000) if milliseconds else ("s", 3_600)
+    detail = f", {delta:+d} {unit} from previous line"
+    if delta > hour:
+        detail += ". Recorded gap over 1 h. Missed readings unconfirmed"
+    return detail
+
+
 def time_format(field, previous):
     """Return the label and a calendar value, uptime in ms, or None."""
     match = re.fullmatch(rb"(\d{4})/(\d{1,2})/(\d{1,2}) (\d{1,2}):(\d{1,2}):(\d{1,2})", field)
@@ -31,7 +40,7 @@ def time_format(field, previous):
         label = "calendar format"
         if isinstance(previous, datetime):
             seconds = int((stamp - previous).total_seconds())
-            label += f", {seconds:+d} s from previous line"
+            label += recorded_difference(seconds)
         return label, stamp
     if re.fullmatch(rb"0|[1-9]\d{0,9}", field):
         ms = int(field)
@@ -43,7 +52,7 @@ def time_format(field, previous):
                 if ms < previous:
                     label += ", lower than previous line. Interval unknown (possible rollover or restart)"
                 else:
-                    label += f", +{ms - previous} ms from previous line"
+                    label += recorded_difference(ms - previous, milliseconds=True)
             return label, ms
     return "unrecognized time format", None
 
@@ -157,8 +166,8 @@ def problems(stream, report_time=None, *, on_row=None):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--time-formats", action="store_true",
-                        help="compare adjacent timestamps or uptime counters and show "
-                             "which columns differ when a time repeats")
+                        help="compare adjacent timestamps or uptime counters, note gaps "
+                             "over one hour and show which columns differ when a time repeats")
     parser.add_argument("file", type=Path, help="local copy of the logger CSV")
     args = parser.parse_args()
     has_rows = False

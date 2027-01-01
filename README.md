@@ -274,7 +274,7 @@ counter value. Here is how to read an invented sequence.
 | 1 | Header | Logger header |
 | 2 | `2026/2/3 4:5:6` | Calendar format |
 | 3 | `2026/2/3 5:5:6` | Calendar format, +3600 s from previous line |
-| 4 | `2026/2/3 7:5:6` | Calendar format, +7200 s from previous line |
+| 4 | `2026/2/3 7:5:6` | Calendar format, +7200 s from previous line. Recorded gap over 1 h. Missed readings unconfirmed. |
 | 5 | `4294967295` | Uptime format (ms) |
 | 6 | `0` | Uptime format (ms), zero, lower than previous line. Interval unknown (possible rollover or restart). |
 | 7 | `2026/2/3 8:5:6` | Calendar format |
@@ -309,7 +309,7 @@ milliseconds. For example, counters of `0`, `3600000`, `10800000` and
 
 ```text
 Line 3: uptime format (ms), +3600000 ms from previous line.
-Line 4: uptime format (ms), +7200000 ms from previous line.
+Line 4: uptime format (ms), +7200000 ms from previous line. Recorded gap over 1 h. Missed readings unconfirmed.
 Line 5: uptime format (ms), +0 ms from previous line, identical row bytes.
 ```
 
@@ -343,6 +343,16 @@ The checker cannot verify the clock setting. Lines with structural warnings
 keep their original diagnostics and receive no time label.
 
 ### Does a two-hour timestamp jump mean a reading was lost?
+
+`--time-formats` notes a recorded gap when two adjacent, comparable values
+advance by more than one hour. Even one extra second or millisecond can
+trigger the note. It leaves the exit code unchanged.
+
+For example, suppose line 3 is damaged, lines 4 and 5 both show `4:5:6`,
+and line 6 shows `7:5:6` on the same date. The checker skips the comparison
+across line 3, reports the repeat on line 5 and marks the three-hour gap
+on line 6. The sequence skips `5:5:6` and `6:5:6`. That alone cannot prove
+two observations were lost. Keep both repeated rows in their original places.
 
 Run `python -I -B check_log.py --time-formats "example.csv"` with the path
 to your copy. In this synthetic example the first row is on line 2 at
