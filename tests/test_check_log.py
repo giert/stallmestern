@@ -228,6 +228,8 @@ class CheckLogTests(unittest.TestCase):
             with self.subTest(cut=cut):
                 data = HEADER + CALENDAR[:cut] + HEADER + UPTIME[:-1]
                 errors = list(problems(io.BytesIO(data)))
+                if CALENDAR[:cut].endswith(b"\r"):
+                    self.assertIn(f"Line 2: CR at byte {cut} is not followed by LF.", errors.pop(0))
                 self.assertEqual(len(errors), 2)
                 self.assertIn(f"Line 2: logger header starts at byte {cut + 1}.", errors[0])
                 self.assertIn("Line 3: possible truncated final row", errors[1])
@@ -269,6 +271,34 @@ class CheckLogTests(unittest.TestCase):
             "Line 3: expected CRLF after logger header. Inspect bytes from position 65 on this line.",
             "Line 3: possible truncated final row (missing CRLF).",
         ])
+
+    def test_stray_cr_between_rows_and_inside_a_field(self):
+        prefix = HEADER + UPTIME
+        report = ("Line 3: CR at byte 41 is not followed by LF. "
+                  "Inspect both sides before interpreting the row.")
+        joined = self.check_copy(prefix + CALENDAR[:-1] + UPTIME + CALENDAR, "--time-formats")
+        self.assertEqual(joined.returncode, 1)
+        self.assertEqual(joined.stderr.splitlines(), [
+            report,
+            "Line 3: found 11 fields, expected 6. Check for joined rows or extra commas.",
+        ])
+        self.assertEqual(joined.stdout.splitlines(), [
+            "Line 1: logger header.",
+            "Line 2: uptime format (ms), zero.",
+            "Line 4: calendar format.",
+        ])
+        cut = self.check_copy(prefix + CALENDAR[:-1] + UPTIME[:-3])
+        self.assertEqual(cut.returncode, 1)
+        self.assertEqual(cut.stderr.splitlines(), [
+            report, "Line 3: possible truncated final row (missing CRLF).",
+        ])
+        inside = self.check_copy(prefix + UPTIME.replace(b"48.50", b"48.\r50"))
+        self.assertEqual(inside.returncode, 1)
+        self.assertIn("Line 3: CR at byte 26 is not followed by LF.", inside.stderr)
+
+        control = self.check_copy(prefix + CALENDAR + UPTIME)
+        self.assertEqual(control.returncode, 0, control.stderr)
+        self.assertEqual(control.stderr, "")
 
     def test_join_can_leave_plausible_humidity_but_extra_fields(self):
         joined = CALENDAR[:-3] + UPTIME  # 52.0 followed by uptime 0

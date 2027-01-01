@@ -191,6 +191,20 @@ remaining fields of the later reading reveal the extra data.
 Line 3: found 11 fields, expected 6. Check for joined rows or extra commas.
 ```
 
+If a carriage return (CR) survives between readings but its line feed
+(LF) is missing, the checker also points to the first stray CR on the
+data line. For example, a 40-byte row followed by CR and another row
+produces this additional warning.
+
+```text
+Line 3: CR at byte 41 is not followed by LF. Inspect both sides before interpreting the row.
+```
+
+Count bytes from 1 on the flagged line, starting just after the previous LF.
+A stray CR can also occur inside a field. Keep the bytes intact and avoid
+splitting the line on that evidence alone. A CR at the very end of the copy
+gets the incomplete ending warning instead.
+
 If a restart appends the header after a partial uptime of `12`, the line
 starts with `12Time` and still has six fields. The checker locates the exact
 header, counting from byte 1 of that line. Keep the preceding bytes intact.
