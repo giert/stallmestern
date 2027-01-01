@@ -17,12 +17,12 @@ UPTIME = b"0,0.00,14,612.00,0.00,48.50\r\n"
 
 
 class CheckLogTests(unittest.TestCase):
-    def check_copy(self, data):
+    def check_copy(self, data, *options):
         with tempfile.TemporaryDirectory() as folder:
             path = Path(folder) / "example.csv"
             path.write_bytes(data)
             result = subprocess.run(
-                [sys.executable, "-I", "-B", str(CHECKER), str(path)],
+                [sys.executable, "-I", "-B", str(CHECKER), *options, str(path)],
                 capture_output=True, text=True,
             )
             self.assertEqual(path.read_bytes(), data)
@@ -43,6 +43,46 @@ class CheckLogTests(unittest.TestCase):
         result = self.check_copy(HEADER + CALENDAR + HEADER + UPTIME)
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertEqual(result.stderr, "")
+
+    def test_time_formats_calendar_rollover_and_restart_header(self):
+        maximum = b"4294967295" + UPTIME[1:]
+        data = HEADER + CALENDAR + maximum + UPTIME + maximum + HEADER + UPTIME
+        result = self.check_copy(data, "--time-formats")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(result.stderr, "")
+        self.assertEqual(result.stdout.splitlines(), [
+            "Line 1: logger header.",
+            "Line 2: calendar format.",
+            "Line 3: uptime format (ms).",
+            "Line 4: uptime format (ms), zero, lower than previous line.",
+            "Line 5: uptime format (ms).",
+            "Line 6: logger header.",
+            "Line 7: uptime format (ms), zero.",
+            "Header, field counts and line endings passed.",
+        ])
+
+    def test_time_formats_preserve_warnings_and_skip_damaged_lines(self):
+        data = (HEADER + b"25" + UPTIME[1:] + b"12" + HEADER + UPTIME
+                + CALENDAR.replace(b"\r\n", b"\n") + UPTIME[:-3])
+        plain = self.check_copy(data)
+        result = self.check_copy(data, "--time-formats")
+        self.assertEqual(result.returncode, 1)
+        self.assertEqual(result.stderr, plain.stderr)
+        self.assertEqual(len(result.stderr.splitlines()), 3)
+        self.assertEqual(result.stdout.splitlines(), [
+            "Line 1: logger header.",
+            "Line 2: uptime format (ms).",
+            "Line 4: uptime format (ms), zero.",
+        ])
+
+    def test_time_formats_leave_unknown_fields_unclassified(self):
+        data = HEADER + b"4294967296" + UPTIME[1:] + b"unknown" + UPTIME[1:]
+        result = self.check_copy(data, "--time-formats")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(result.stdout.splitlines()[1:3], [
+            "Line 2: unrecognized time format.",
+            "Line 3: unrecognized time format.",
+        ])
 
     def test_restart_header_after_partial_uptime_still_has_six_fields(self):
         joined = b"12" + HEADER

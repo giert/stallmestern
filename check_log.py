@@ -1,6 +1,7 @@
 """Check the structure of an unedited Stallmestern CSV copy without writing to it."""
 
 import argparse
+import re
 import sys
 from itertools import chain
 from pathlib import Path
@@ -9,7 +10,23 @@ from pathlib import Path
 HEADER = b"Time, Dust, Relative loudness, CO2 (ppm), Temp (C), Humidity (%)"
 
 
-def problems(stream):
+def time_format(field, previous_ms):
+    """Return a format label and the unsigned counter, if present."""
+    if re.fullmatch(rb"\d{4}/\d{1,2}/\d{1,2} \d{1,2}:\d{1,2}:\d{1,2}", field):
+        return "calendar format", None
+    if re.fullmatch(rb"0|[1-9]\d{0,9}", field):
+        ms = int(field)
+        if ms < 2**32:
+            label = "uptime format (ms)"
+            if ms == 0:
+                label += ", zero"
+            if previous_ms is not None and ms < previous_ms:
+                label += ", lower than previous line"
+            return label, ms
+    return "unrecognized time format", None
+
+
+def problems(stream, report_time=None):
     """Inspect physical lines. The sketch writes unquoted fields with println."""
     first = stream.readline()
     if first.startswith(HEADER):
@@ -19,11 +36,16 @@ def problems(stream):
                "Checking later lines against the logger format.")
         lines = enumerate(stream, start=2)
 
+    current_ms = None
     for number, line in lines:
+        # Only compare adjacent intact uptime rows, never across a header or gap.
+        previous_ms, current_ms = current_ms, None
         is_header = line.startswith(HEADER)
         if is_header:
             tail = line[len(HEADER):]
             if tail == b"\r\n":
+                if report_time:
+                    report_time(f"Line {number}: logger header.")
                 continue
             if tail == b"\n":
                 yield f"Line {number}: expected CRLF after logger header, found LF."
@@ -57,10 +79,15 @@ def problems(stream):
             elif (b"\r" in row or b'"' in row or len(fields) != 6
                   or not all(field.strip() for field in fields)):
                 yield f"Line {number}: expected six nonempty unquoted fields on one line."
+            elif report_time and has_crlf:
+                label, current_ms = time_format(fields[0], previous_ms)
+                report_time(f"Line {number}: {label}.")
 
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--time-formats", action="store_true",
+                        help="label headers and time formats on structurally intact lines")
     parser.add_argument("file", type=Path, help="local copy of the logger CSV")
     args = parser.parse_args()
     try:
@@ -69,7 +96,7 @@ def main():
         # Binary mode preserves the distinction between CR, LF and CRLF.
         with args.file.open("rb") as stream:
             failed = False
-            for problem in problems(stream):
+            for problem in problems(stream, report_time=print if args.time_formats else None):
                 print(problem, file=sys.stderr)
                 failed = True
     except OSError:
