@@ -17,6 +17,8 @@ def recorded_difference(delta, *, milliseconds=False):
     detail = f", {delta:+d} {unit} from previous line"
     if delta > hour:
         detail += ". Recorded gap over 1 h. Missed readings unconfirmed"
+        if milliseconds:
+            detail += ". Joined uptime digits can mimic a real gap"
     return detail
 
 

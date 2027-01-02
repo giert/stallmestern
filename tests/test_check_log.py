@@ -132,7 +132,8 @@ class CheckLogTests(unittest.TestCase):
             "Line 4: uptime format (ms), zero, lower than previous line. "
             "Interval unknown (possible rollover or restart).",
             "Line 5: uptime format (ms), +4294967295 ms from previous line. "
-            "Recorded gap over 1 h. Missed readings unconfirmed.",
+            "Recorded gap over 1 h. Missed readings unconfirmed. "
+            "Joined uptime digits can mimic a real gap.",
             "Line 6: logger header.",
             "Line 7: uptime format (ms), zero.",
             "Header, field counts and line endings passed.",
@@ -186,7 +187,8 @@ class CheckLogTests(unittest.TestCase):
             "Line 2: uptime format (ms), zero.",
             "Line 3: uptime format (ms), +3600000 ms from previous line.",
             "Line 4: uptime format (ms), +7200000 ms from previous line. "
-            "Recorded gap over 1 h. Missed readings unconfirmed.",
+            "Recorded gap over 1 h. Missed readings unconfirmed. "
+            "Joined uptime digits can mimic a real gap.",
             "Line 5: uptime format (ms), +0 ms from previous line, identical row bytes.",
         ])
 
@@ -363,7 +365,8 @@ class CheckLogTests(unittest.TestCase):
             "Line 4: calendar format, +3601 s from previous line. "
             "Recorded gap over 1 h. Missed readings unconfirmed.",
             "Line 8: uptime format (ms), +3600001 ms from previous line. "
-            "Recorded gap over 1 h. Missed readings unconfirmed.",
+            "Recorded gap over 1 h. Missed readings unconfirmed. "
+            "Joined uptime digits can mimic a real gap.",
         ])
 
     def test_repeated_timestamp_after_damage_and_clock_reversal(self):
@@ -555,6 +558,41 @@ class CheckLogTests(unittest.TestCase):
         self.assertEqual(result.stderr.strip(),
                          "Line 3: found 11 fields, expected 6. "
                          "Check for joined rows or extra commas.")
+
+    def test_joined_uptime_and_real_two_hour_gap_are_indistinguishable(self):
+        model = runpy.run_path(str(ROOT / "tests" / "test_timing.py"))
+        readings = ("0.00", "14", "612.00", "0.00", "48.50")
+
+        def export(attempts):
+            sink = model["AppendSink"](limit=100)
+            sink.println(model["CSV_HEADER"])
+            for ms, limit in attempts:
+                sink.limit = limit
+                model["write_measurement"](readings, [(None, ms)], sink.write_file)
+            return sink
+
+        # The first digit of 72000 joins the full row starting with 210000.
+        interrupted = export([(10_000, 100), (72_000, 1), (210_000, 100)])
+        control = export([(10_000, 100), (7_210_000, 100)])
+        self.assertEqual(interrupted.counts[-2], 1)
+        self.assertEqual(interrupted.data, control.data)
+        self.assertEqual(control.data, HEADER + b"10000" + UPTIME[1:] + b"7210000" + UPTIME[1:])
+
+        plain = self.check_copy(interrupted.data)
+        self.assertEqual(plain.returncode, 0, plain.stderr)
+        self.assertEqual(plain.stdout, "Header, field counts and line endings passed.\n")
+        for sink in (interrupted, control):
+            report = self.check_copy(sink.data, "--time-formats")
+            self.assertEqual(report.returncode, 0)
+            self.assertEqual(report.stderr, "")
+            self.assertEqual(report.stdout.splitlines(), [
+                "Line 1: logger header.",
+                "Line 2: uptime format (ms).",
+                "Line 3: uptime format (ms), +7200000 ms from previous line. "
+                "Recorded gap over 1 h. Missed readings unconfirmed. "
+                "Joined uptime digits can mimic a real gap.",
+                "Header, field counts and line endings passed.",
+            ])
 
     def test_join_inside_uptime_is_indistinguishable_from_one_row(self):
         next_row = b"19345" + UPTIME[1:]
