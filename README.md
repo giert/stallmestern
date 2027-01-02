@@ -309,13 +309,31 @@ milliseconds. For example, counters of `0`, `3600000`, `10800000` and
 
 ```text
 Line 3: uptime format (ms), +3600000 ms from previous line.
-Line 4: uptime format (ms), +7200000 ms from previous line. Recorded gap over 1 h. Missed readings unconfirmed.
+Line 4: uptime format (ms), +7200000 ms from previous line. Recorded gap over 1 h. Missed readings unconfirmed. Joined uptime digits can mimic a real gap.
 Line 5: uptime format (ms), +0 ms from previous line, identical row bytes.
 ```
 
-If you expected hourly readings, inspect lines 4 and 5 against an independent
-record. The counter advanced by two hours and then repeated. These numbers
-alone cannot tell you whether a reading was missed or duplicated.
+The **recorded values** differ by two hours and then repeat. A partial write
+can leave a few digits that become part of the next uptime. For example,
+these two invented sequences produce identical files, each with six fields
+per data row and a `+7200000 ms` difference.
+
+| First uptime (ms) | Later writes with the same five readings | Next uptime in the file (ms) |
+| --- | --- | --- |
+| `10000` | A complete write at `7210000` | `7210000` |
+| `10000` | Only `7` survives from `72000`, then a complete write at `210000` | `7210000` |
+
+In the second case only 200 seconds passed between the first and last
+attempts. The note appears for **both** files. It explains a possibility
+for uptime gaps over one hour. Shorter intervals can hide joins too.
+Compare the rows with an independent time or write record if available.
+Keep the digits intact and leave the interval unresolved without that evidence.
+
+Run the comparison from the repository root with Python 3.
+
+```sh
+python -I -B tests/test_check_log.py -v -k joined_uptime_and_real
+```
 
 When adjacent calendar times or uptime counters are equal, `--time-formats`
 compares all six fields without displaying their values. For example,
